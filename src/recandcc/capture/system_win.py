@@ -2,14 +2,15 @@
 
 Default-device capture verified with synthetic playback on Windows 11 Pro.
 
-WASAPI loopback delivers *no packets* while nothing is playing. To keep others.wav
-time-aligned with me.wav, the worker thread inserts zeros whenever the stream has
-fallen behind wall-clock time by more than GAP_FILL_S.
+WASAPI can stop delivering packets while playback is idle. The worker advances long
+quiet intervals with silence and places resumed packets using the PortAudio clock.
+When the device timestamps are unusable, it estimates their position from delivery time.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -23,6 +24,32 @@ from .mic import StreamResampler
 log = logging.getLogger(__name__)
 
 GAP_FILL_S = 0.25
+# A contiguous stream can vary by a few milliseconds between adjacent ADC timestamps.
+PACKET_JITTER_S = 0.020
+
+
+class _PacketClock:
+    """Map a PortAudio stream clock to the worker's monotonic time base."""
+
+    def __init__(self):
+        self.host_offset: float | None = None
+        self.last_latency: float | None = None
+
+    def start(self, arrival: float, duration: float, adc, current) -> tuple[float, bool]:
+        if not (
+            isinstance(adc, (float, int))
+            and isinstance(current, (float, int))
+            and math.isfinite(adc)
+            and math.isfinite(current)
+            and adc > 0
+            and 0 <= current - adc <= max(1.0, 2 * duration)
+        ):
+            latency = duration if self.last_latency is None else self.last_latency
+            return arrival - latency, False
+        if self.host_offset is None or abs(current + self.host_offset - arrival) > 1:
+            self.host_offset = arrival - current
+        self.last_latency = current - adc
+        return adc + self.host_offset, True
 
 
 class WinLoopbackSource(AudioSource):
@@ -35,6 +62,7 @@ class WinLoopbackSource(AudioSource):
         self._stream = None
         self._q: queue.Queue = queue.Queue()
         self._worker: threading.Thread | None = None
+        self._stop_at: float | None = None
         self._lock = threading.Lock()
 
     @staticmethod
@@ -65,6 +93,7 @@ class WinLoopbackSource(AudioSource):
                 first_packet = None
                 align = self.timeline_origin is not None
                 self.timeline_start = None
+                self._stop_at = None
                 stream_started = False
                 self._startup_path = "no data"
                 self._startup_overlap = 0
@@ -74,14 +103,31 @@ class WinLoopbackSource(AudioSource):
 
                 def pa_callback(in_data, frame_count, time_info, status):
                     nonlocal first_packet
+                    arrived = time.monotonic()
                     if align and first_packet is None and in_data and frame_count:
-                        first_packet = time.monotonic() - frame_count / rate
-                    q.put(in_data)  # bytes; conversion happens on the worker thread
+                        first_packet = arrived - frame_count / rate
+                    q.put(
+                        (
+                            in_data,
+                            arrived,
+                            frame_count,
+                            time_info.get("input_buffer_adc_time"),
+                            time_info.get("current_time"),
+                            status,
+                        )
+                    )
                     return (None, pyaudio.paContinue)
 
                 def worker():
                     emitted = 0
                     pending_first_packet = align
+                    clock = _PacketClock()
+                    first_real = previous_end = None
+                    previous_trusted = False
+                    first_index = 0
+                    duration = self.blocksize_s
+                    reserve = duration
+                    filled = False
 
                     def emit(block):
                         nonlocal emitted
@@ -97,12 +143,25 @@ class WinLoopbackSource(AudioSource):
 
                     while not stop_flag.is_set():
                         try:
-                            data = q.get(timeout=0.1)
+                            packet = q.get(timeout=0.1)
                         except queue.Empty:
-                            data = b""
-                        if data is None:
+                            packet = ()
+                        if packet is None:
+                            if (filled or first_real is not None) and self._stop_at is not None:
+                                if first_real is None:
+                                    target = round((self._stop_at - t0) * SAMPLE_RATE)
+                                else:
+                                    target = first_index + round(
+                                        (self._stop_at - first_real) * SAMPLE_RATE
+                                    )
+                                if target > emitted:
+                                    emit_silence(target - emitted)
                             break
-                        if data:
+                        if packet and packet[0]:
+                            data, arrival, frame_count, adc, current, status = packet
+                            duration = frame_count / rate
+                            packet_at, trusted = clock.start(arrival, duration, adc, current)
+                            reserve = max(duration, arrival - packet_at)
                             block = np.frombuffer(data, dtype=np.float32)
                             block = block.reshape(-1, channels).mean(axis=1)
                             out = resampler.process(block)
@@ -123,20 +182,56 @@ class WinLoopbackSource(AudioSource):
                                 self._first_packet_estimate = at
                                 self._first_packet_position = emitted
                                 pending_first_packet = False
+                            min_gap = (
+                                min(PACKET_JITTER_S, duration / 2)
+                                if trusted and previous_trusted
+                                else max(0.075, min(0.175, 1.5 * duration))
+                            )
+                            if first_real is None:
+                                first_real, first_index = packet_at, emitted
+                            elif filled or (
+                                previous_end is not None and packet_at - previous_end > min_gap
+                            ):
+                                target = first_index + round((packet_at - first_real) * SAMPLE_RATE)
+                                before = emitted
+                                if target > emitted:
+                                    emit_silence(target - emitted)
+                                log.debug(
+                                    "WASAPI resume trusted=%s current_minus_adc_s=%s target=%d "
+                                    "placed=%d inserted=%d overlap=%d status=%s",
+                                    trusted,
+                                    current - adc if trusted else None,
+                                    target,
+                                    emitted,
+                                    emitted - before,
+                                    max(0, before - target),
+                                    status,
+                                )
+                            previous_end = packet_at + duration
+                            previous_trusted = trusted
+                            filled = False
                         else:
                             if align and (
                                 not stream_started
                                 or (pending_first_packet and first_packet is not None)
                             ):
                                 continue
-                            expected = int((time.monotonic() - t0) * SAMPLE_RATE)
+                            now = time.monotonic()
+                            expected = int((now - t0) * SAMPLE_RATE)
                             if pending_first_packet:
                                 # A complete input buffer may already be in flight.
                                 expected -= round(self.blocksize_s * SAMPLE_RATE)
+                            if first_real is not None:
+                                # Reserve at least one input buffer and the observed device
+                                # latency until the next native timestamp is known.
+                                expected = first_index + round(
+                                    (now - first_real - reserve) * SAMPLE_RATE
+                                )
                             gap = expected - emitted
                             if gap < GAP_FILL_S * SAMPLE_RATE:
                                 continue
                             out = np.zeros(gap, dtype=np.float32)
+                            filled = True
                         if out.size:
                             if align and self.timeline_start is None:
                                 self.timeline_start = t0
@@ -178,6 +273,7 @@ class WinLoopbackSource(AudioSource):
 
     def stop(self) -> None:
         with self._lock:
+            self._stop_at = time.monotonic()
             stream, self._stream = self._stream, None
             pa, self._pa = self._pa, None
             worker, self._worker = self._worker, None
