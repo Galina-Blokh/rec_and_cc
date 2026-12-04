@@ -340,3 +340,83 @@ def test_installed_backend_supports_popup_hook():
 
     assert all(callable(getattr(Icon, n)) for n in ("_on_notify", "_create_menu", "update_menu"))
     assert callable(win32.DestroyMenu)
+
+
+def test_prompt_is_dispatched_to_existing_tk_owner_with_its_identity(tray):
+    app = _app(tray)
+    app.captions = FakeWindow()
+    app.ctrl.events.put(("prompt", "test app", tray.TriggerKind.MEDIA, 41))
+    app._drain()
+    assert app.captions.posted == [
+        ("prompt", app._prompt_window, "test app", tray.TriggerKind.MEDIA, 41)
+    ]
+
+
+def test_prompt_uses_toplevel_and_cancels_timer_on_close(tray, monkeypatch):
+    app = _app(tray)
+    app.cfg = types.SimpleNamespace(
+        detection=types.SimpleNamespace(ask_timeout_s=30, ask_timeout_action="record")
+    )
+    app.ctrl.engine = types.SimpleNamespace(state=types.SimpleNamespace(prompt_id=7))
+    parent = object()
+    events, buttons = [], {}
+
+    class Window:
+        def __init__(self, owner):
+            assert owner is parent
+            events.append("created")
+
+        def title(self, *_):
+            pass
+
+        def attributes(self, *_):
+            pass
+
+        def resizable(self, *_):
+            pass
+
+        def protocol(self, *_):
+            pass
+
+        def after(self, ms, command):
+            events.append("scheduled")
+            return "timer"
+
+        def after_cancel(self, token):
+            events.append(("cancel", token))
+
+        def destroy(self):
+            events.append("destroy")
+
+    class Widget:
+        def __init__(self, owner, **kwargs):
+            if "command" in kwargs:
+                buttons[kwargs["text"]] = kwargs["command"]
+
+        def pack(self, **kwargs):
+            pass
+
+    monkeypatch.setitem(
+        sys.modules,
+        "tkinter",
+        types.SimpleNamespace(Toplevel=Window, Label=Widget, Frame=Widget, Button=Widget),
+    )
+    app._answer = lambda pid, answer: events.append((pid, answer))
+    app._prompt_window(parent, "test", tray.TriggerKind.MEDIA, 3)
+    assert events == []
+    app._prompt_window(parent, "test", tray.TriggerKind.MEDIA, 7)
+    buttons["Keep"]()
+    assert events == ["created", "scheduled", (7, "record"), ("cancel", "timer"), "destroy"]
+
+
+def test_unavailable_captions_root_drops_pending_prompts(tray, monkeypatch):
+    def fail():
+        raise RuntimeError("no display")
+
+    monkeypatch.setitem(sys.modules, "tkinter", types.SimpleNamespace(Tk=fail, font=object()))
+    ui = tray.TkCaptions()
+    ui.post("prompt", None, "test", tray.TriggerKind.MEDIA, 7)
+    ui._thread.join(3)
+    assert not ui._thread.is_alive()
+    ui.post("append", [])
+    assert ui._failed and ui._q.empty()

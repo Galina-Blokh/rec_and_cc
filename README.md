@@ -1,5 +1,7 @@
 # RecAndCC: Record & Closed-Captions, locally
 
+**[RecAndCC Workshop Report](docs/reports/workshop.html)** · Download the HTML file to open the interactive report offline.
+
 A small always-on menu-bar app that notices when your computer is playing or capturing voice
 (Zoom/Teams/Meet calls, YouTube, podcasts, any video), records **audio only**, and turns it
 into a **text transcript with speaker labels**. Everything runs on your machine: no cloud, no

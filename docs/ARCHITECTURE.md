@@ -176,6 +176,10 @@ System-audio permission status/request uses the TCC SPI (`TCCAccessPreflight` /
 `TCCAccessRequest`, loaded with `dlopen`). If that SPI is missing, the helper falls back to
 starting a tap, which triggers the system prompt.
 
+Windows recording prompts share the captions thread's long-lived Tk interpreter. Tray events
+enqueue a prompt with its engine ID. Closing the prompt destroys only its Toplevel and
+cancels its timer; captions and the recording continue on the same interpreter.
+
 ### Global shortcut without extra permissions
 NSEvent global monitors, CGEventTaps and pynput see every keystroke, so macOS requires
 Accessibility / Input Monitoring for them. Carbon's `RegisterEventHotKey` only delivers the
@@ -307,10 +311,32 @@ tuned on seeded syllabic speech, a brown-noise fan and 2/4/8-talker babble
 Not yet: live level meters, caption priority by sensitivity.
 
 ### Two tracks → speaker labels for free
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
 and has similar text (`difflib` ratio ≥ 0.6).
+
+For ordinary Windows dual-track recordings the recorder captures one monotonic origin
+before opening WASAPI. Both input callbacks timestamp the first nonempty block and
+account for its duration. The WAV writer and live/replayed listeners share the initial
+offset. An idle loopback holds back one input buffer before filling silence, then adds
+only the missing samples before the first real packet. Callback delivery and device
+latency can still affect initial alignment. Room pre-roll follows its own timeline.
+
+Windows loopback uses PortAudio stream timestamps to place packets after playback
+resumes. When that clock is unavailable, the worker subtracts the last reported input
+latency from delivery time, or one buffer if no latency was reported. Timing estimates
+based on delivery include the local monotonic clock's resolution. Idle polling reserves
+at least one input buffer and waits until 250 ms of silence is due before writing it.
+At stop the worker pads to the stop time if the track has emitted data or silence.
+
+On the tested endpoint the stream timestamp followed callback time minus a fixed latency.
+A callback delayed beyond the gap threshold can therefore insert silence during continuous
+playback. Further corrections use the first real packet as their reference. A late packet
+keeps its PCM even if it overlaps silence that was already delivered. The
+`recandcc.capture.system_win` logger at DEBUG records the resumed packet's target,
+placement, inserted frames, overlap and native status on the resampling worker.
 
 ### Speaker diarization: `Others` → `Speaker 1`, `Speaker 2`, …
 The system-audio track mixes everyone else on the call. Only the **final** transcript splits
