@@ -564,7 +564,7 @@ RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified
 media detection, microphone capture and default-output WASAPI loopback. Windows records
 the full default output. In the baseline WAVs, matching tones were 0.4–0.5 s apart (target 0.25 s).
 A separate ten-minute capture-source check showed 0.303 s of offset growth; long-session final WAVs remain unmeasured.
-A real login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+Headset and endpoint changes, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 [The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep.
 For checkouts without [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a held menu can lose clicks.

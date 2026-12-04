@@ -103,7 +103,8 @@ All notable changes to RecAndCC are documented here. The format is based on
 - ADR 0011: stack and packaging after v0.1 (Proposed) (#57).
 
 ### Changed
-- Document the 2026-12-04 Windows 11 hardware checks and open verification steps in [the evaluation](docs/EVALUATION.md#windows-11-hardware).
+- Document the 2026-12-04 Windows 11 hardware checks and open verification steps in
+  [the evaluation](docs/EVALUATION.md#windows-11-hardware) (#5).
 - Meeting summaries default to Qwen3.5 4B (`mlx-community/Qwen3.5-4B-MLX-4bit`, Apache-2.0,
   pinned) instead of Qwen2.5 1.5B (maintainer decision, part of #4). Why: on the synthetic
   mixed en/ru 1-hour fixture (`tests/test_summary_timing.py`) the maintainer's measurement was

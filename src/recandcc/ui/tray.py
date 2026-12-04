@@ -415,7 +415,7 @@ class TkSearch:
 
 
 class TkNotes:
-    """ "Meeting notes…" window. Open, Rename and Refresh checked on Windows 11 (#5).
+    """ "Meeting notes…" window. The window opened and Rename and Refresh worked on Windows 11 (#5).
 
     Like ``TkSearch``: one thread owns its own ``Tk`` root and all tkinter calls; others only
     ``post()`` ``("notes", notes)`` (show the window with a fresh list). Scans, opening files,
@@ -558,7 +558,7 @@ def tk_dialog(
     """A small topmost dialog with its own ``Tk`` root, run on the calling (worker) thread.
     Returns the chosen index (``choices``), the typed text (``entry``) or True; None on
     Cancel, close, timeout or when Tk fails. ``danger``: Cancel has the focus and Return does
-    not confirm. UNTESTED (written without access to Windows)."""
+    not confirm. The summary picker worked on Windows 11. Speaker dialogs remain unverified (#5)."""
     result = None
     root = None
     try:
