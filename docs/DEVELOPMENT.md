@@ -95,6 +95,9 @@ scripts/review_lanes.sh /tmp/pr.diff security                # one lane
 
 ## Testing
 
+On a Windows desktop, run `uv run python scripts/check_windows_ask.py` after changing the
+recording prompt. It exercises 30 real Tk interactions and opens no audio devices.
+
 ```bash
 uv run pytest                    # fast suite (~11 s): no models, no network; coverage report
 uv run pytest -m slow            # + real Whisper integration tests (en/ru/he speech made with `say`)

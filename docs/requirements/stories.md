@@ -7,6 +7,12 @@ tests that check it. The *why* is in [intent.md](intent.md).
 **Status:** ✅ done (v0.1) · 🟡 partial · ⬜ planned. Planned stories from the future-work
 issues (#1–#7) get their acceptance criteria copied in here when they are picked up.
 
+The [Windows hardware evaluation](../EVALUATION.md#windows-11-hardware) covers detection, recording,
+transcription, native menus and the remaining Windows checks. CPU speed was not benchmarked.
+In the baseline manual two-track recording (US-05/08), Me and Others missed the 0.25 s alignment target.
+The media-to-call upgrade was exercised separately, without a timing measurement.
+Across ten minutes the baseline source streams gained 0.303 s of offset. In the combined candidate's final WAVs, Others led Me by 100 ms at both markers 600 seconds apart (20 ms bins). A short check on the final capture source measured leads of 80 and 100 ms. [Timing evidence](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+
 | ID | Story | Status |
 |---|---|---|
 | US-01 | Auto-record calls | ✅ |
@@ -26,24 +32,24 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); native tray mode selection, Quit and array-fed CPU live transcription checked |
+| US-18 | Runs on Windows | 🟡 Windows 11 hardware checks in progress ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)) |
 | US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
-| US-26 | Name speakers and forget voices from the menu | 🟡 macOS menu (first lines and an audio sample) and Windows tray (tray untested on Windows hardware) (#1) |
+| US-26 | Name speakers and forget voices from the menu | 🟡 macOS menu (first lines and an audio sample) and Windows tray (speaker-naming dialogs awaiting hardware checks) (#1) |
 | US-31 | Speaker names from the call app's participant list | 🟡 shipped (#80, #1 A.3): opt-in, macOS, one-to-one only |
 | US-35 | Call-app names in a room recording a call joined | 🟡 claimed (#1): fake-tested; older transcripts stay unnamed |
 | US-25 | Export a transcript to DOCX and PDF | 🟡 CLI, macOS menu and Windows tray, custom templates (#4) |
 | US-27 | Meeting summaries and action items | 🟡 opt-in, Apple silicon (MLX) and Windows/Linux (CPU, ONNX Runtime); no quality evaluation yet (#4) |
 | US-22 | Room listening (opt-in) | 🟡 locked screen, CPU and battery not measured (#2) |
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
-| US-28 | Browse past meetings | 🟡 Windows window verification tracked in #5 |
+| US-28 | Browse past meetings | 🟡 The Meeting notes window opened on Windows 11. Rename and Refresh were checked; other actions remain under review (#5) |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
-| US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, no hardware check (#6) |
+| US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, visual Hebrew ordering still awaits review (#6) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
 | US-30 | Change common settings in a window | 🟡 macOS settings window shipped (#86), not on Windows |
 | US-34 | Warn when recordings go to a network volume | 🟡 shipped (#110): detection is fake-tested, no real share or Windows drive checked |
-| US-36 | Cloud summaries (opt-in): ChatGPT or Claude writes the summary | 🟡 backend and menus (#177): macOS menu and Windows tray (tray untested on hardware); keys, requests and prompts fake-tested |
+| US-36 | Cloud summaries (opt-in): ChatGPT or Claude writes the summary | 🟡 backend and menus (#177): macOS menu and Windows tray (cloud-provider actions untested on Windows hardware); keys, requests and prompts fake-tested |
 
 ---
 
@@ -220,8 +226,8 @@ while I decide.*
 - **Then** CPU live transcription emits Windows SAPI fixture caption callbacks before Stop and writes
   final speaker-labelled outputs. The English case passed on Windows 11; the English/Russian
   case requires a Russian desktop voice.
-- **Pending:** physical capture, GUI and login acceptance in #5. Per-app capture and packaging
-  are separate proposals.
+- **Hardware status:** see [Windows 11 results](../EVALUATION.md#windows-11-hardware) for the
+  tested source revisions, supported evidence and pending checks in #5.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the
@@ -424,7 +430,7 @@ its transcript, so that I know what was decided and who does what without reread
 
 - **Given** `summary.enabled = false` (default), **then** no summary is generated and no
   summary model is downloaded or loaded.
-- **Given** `summary.enabled = true` on Apple silicon, **when** a session's final transcript
+- **Given** `summary.enabled = true` with a supported local provider, **when** a session's final transcript
   is saved and final speaker naming is complete (including delayed diarization), **then** a background job (never on the audio or UI threads, and never while
   a recording is in progress: it waits, and pauses between chunks) writes
   `summary.md` next to `transcript.md`: one section per section of the summary template (by
@@ -433,9 +439,9 @@ its transcript, so that I know what was decided and who does what without reread
   The transcript stays in its original languages.
 - **Given** a transcript longer than the model's context, **then** it is summarised in
   chunks and the chunk notes are merged (map-reduce).
-- **Then** the model runs locally (mlx-lm), pinned to an exact Hugging Face commit, loaded
+- **Then** the model runs locally (mlx-lm on Apple silicon or ONNX Runtime on CPU), pinned to an exact Hugging Face commit, loaded
   from the local cache without the network, and downloaded once only on a genuine cache miss.
-- **Given** another platform, or the model missing while offline, **then** the summary is
+- **Given** no local provider is available, or the model is missing while offline, **then** the summary is
   skipped with an INFO log line and a one-time **Summary skipped** notice.
 - **When** I run `recandcc summarize <session_dir>`, **then** that session's `summary.md` is
   (re)written, also with `summary.enabled = false`.
@@ -452,7 +458,8 @@ its transcript, so that I know what was decided and who does what without reread
   ~1–2 min, offline. Checked by the slow `test_summary_timing.py` (hard bound 120 s, a
   synthetic ~9,000-word en/ru transcript, model from the local cache; interim result in
   `docs/EVALUATION.md`).
-- **Not yet:** Windows/CPU backend (llama.cpp), a quality evaluation on real meetings (#4).
+- **Windows CPU:** the local ONNX Runtime provider produced a summary on Windows 11. A
+  quality evaluation on real meetings remains open (#4).
 
 ### US-22 Room listening (opt-in)
 *As the owner, I want a conversation next to the laptop (an in-person meeting) recorded
@@ -665,4 +672,4 @@ leaves this computer.* (#177)
   resumes waiting summaries using the current choice.
 - **When** Local is selected, **then** it applies immediately for new summary work, an older cloud
   dialog cannot override it, and a failed settings save never silently restores cloud summaries.
-- **Not yet:** the Windows tray on real hardware; a quality evaluation on real meetings (#4).
+- **Not yet:** a Windows hardware check of the tray's opt-in cloud actions and a quality evaluation on real meetings (#4).

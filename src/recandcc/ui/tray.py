@@ -11,7 +11,7 @@ queue from the ``live_start``, ``live`` and ``live_end`` events. See #5 for hard
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
 Transcript search: ``TkSearch``, a small window on its own Tk thread (query entry, results
 list); the search runs on a Controller worker and its hits arrive as a ``search`` event,
-which the poll thread forwards to the window's queue (UNTESTED on Windows).
+which the poll thread forwards to the window's queue.
 Export and "Delete audio after" use the same Controller calls as the macOS menu
 (``export_async`` on a worker, its result a ``notice``; ``set_retention``).
 Global shortcut (default Ctrl+Shift+R): ``hotkey.WinHotkeyListener``, owned by the Controller;
@@ -113,12 +113,13 @@ def make_icon(color: tuple[int, int, int], pending: bool, warn: bool) -> Image.I
 
 
 class TkCaptions:
-    """Topmost live-captions window. UNTESTED (written without access to Windows).
+    """Topmost live-captions window. Live updates were observed on Windows 11 (#5).
 
     All tkinter calls happen on one dedicated thread that owns its own ``Tk`` root; other
     threads only ``post()`` commands onto a queue that the Tk thread polls. Commands:
     ``("show", title, display)``, ``("append", segments)``, ``("end",)``, ``("hide",)``,
-    ``("reveal",)``. Closing the window hides it until the next session.
+    ``("reveal",)`` and ``("prompt", show_prompt, app, kind, prompt_id)``. The captions thread
+    calls ``show_prompt`` with its hidden root as the parent. Closing captions hides the window.
     """
 
     POLL_MS = 150
@@ -307,7 +308,7 @@ class TkCaptions:
 
 
 class TkSearch:
-    """ "Search transcripts…" window. UNTESTED (written without access to Windows).
+    """ "Search transcripts…" window. Query and result display checked on Windows 11 (#5).
 
     Like ``TkCaptions``: one thread owns its own ``Tk`` root and all tkinter calls; others
     only ``post()`` ``("ask",)`` (show the query entry) or ``("results", query, hits)``.
@@ -415,7 +416,7 @@ class TkSearch:
 
 
 class TkNotes:
-    """ "Meeting notes…" window. UNTESTED (written without access to Windows).
+    """ "Meeting notes…" window. The window opened and Rename and Refresh worked on Windows 11 (#5).
 
     Like ``TkSearch``: one thread owns its own ``Tk`` root and all tkinter calls; others only
     ``post()`` ``("notes", notes)`` (show the window with a fresh list). Scans, opening files,
@@ -558,7 +559,7 @@ def tk_dialog(
     """A small topmost dialog with its own ``Tk`` root, run on the calling (worker) thread.
     Returns the chosen index (``choices``), the typed text (``entry``) or True; None on
     Cancel, close, timeout or when Tk fails. ``danger``: Cancel has the focus and Return does
-    not confirm. UNTESTED (written without access to Windows)."""
+    not confirm. The summary picker worked on Windows 11. Speaker dialogs remain unverified (#5)."""
     result = None
     root = None
     try:

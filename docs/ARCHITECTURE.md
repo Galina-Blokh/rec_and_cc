@@ -138,6 +138,9 @@ the popup returns. An external state change is reflected on the next open.
   logged at DEBUG, not as dropped.
 - AppKit objects are touched only on the main thread. Worker threads post events that the
   main-thread timer applies.
+- Windows recording prompts share the captions thread's long-lived Tk interpreter. Tray events
+  enqueue a prompt with its engine ID. Closing the prompt destroys only its Toplevel and
+  cancels its timer. Captions and the recording continue on the same interpreter.
 - Engine → Controller: `on_session_start(session)` / `on_session_end(session | None, kept)`
   run on the engine thread, outside the lock. They create / flush / cancel the session's
   `LiveTranscriber`; `on_session_end` runs before the session is queued or deleted.
@@ -176,10 +179,6 @@ RecAndCC as a new app and drop its permissions.
 System-audio permission status/request uses the TCC SPI (`TCCAccessPreflight` /
 `TCCAccessRequest`, loaded with `dlopen`). If that SPI is missing, the helper falls back to
 starting a tap, which triggers the system prompt.
-
-Windows recording prompts share the captions thread's long-lived Tk interpreter. Tray events
-enqueue a prompt with its engine ID. Closing the prompt destroys only its Toplevel and
-cancels its timer; captions and the recording continue on the same interpreter.
 
 ### Global shortcut without extra permissions
 

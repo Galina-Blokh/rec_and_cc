@@ -1,6 +1,7 @@
 """Windows system-audio capture: WASAPI loopback of the default output via PyAudioWPatch.
 
-Default-device capture verified with synthetic playback on Windows 11 Pro.
+Default-output capture and packet-free silent gaps were exercised on Windows 11 (#5).
+Timing varied across trials. Endpoint switching still needs hardware verification.
 
 WASAPI can stop delivering packets while playback is idle. The worker advances long
 quiet intervals with silence and places resumed packets using the PortAudio clock.

@@ -10,7 +10,7 @@
       (3D-Speaker CAM++ via sherpa-onnx, ~8.5 s per hour of audio)
 - [x] Markdown / SRT / JSON transcripts in `~/Documents/Transcribes`
 - [x] RecAndCC.app with in-app permission requests and first-run setup
-- [x] Launch at login; Windows backends (untested on hardware)
+- [x] Launch at login; Windows backends ([hardware results](EVALUATION.md#windows-11-hardware))
 - [x] Live transcription while recording + floating live captions window (~1 s behind speech on the GPU)
 - [x] MLX Whisper on the Apple-silicon GPU: live captions ~1.2 s behind speech, 1-hour meeting in ~2.5 min
 - [x] Audio retention: delete audio N days after transcription (menu + config)
@@ -49,10 +49,14 @@ acceptance criteria.
       silicon; Windows/Linux on the CPU through ONNX Runtime), the meeting notes view and
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
 - [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
-      The native tray popup, mode selection and Quit have been exercised on Windows 11.
-      The array-fed English CPU live-transcription test passed on Windows 11 x64 using int8.
-      The bilingual SAPI case needs a Russian desktop voice.
-      Hardware verification continues. Per-app capture, installer and signing remain open.
+      The baseline two-track recording missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). On a combined candidate of the startup and resume fixes,
+      the system tone led the microphone by 100 ms at two markers ten minutes apart (20 ms bins). A short check on
+      the final capture source measured leads of 80 and 100 ms. See [the Windows 11 measurements,
+      proposed fixes and open checks](EVALUATION.md#windows-11-hardware), including endpoint switching, a fresh login and an external call. The owner can prioritize
+      [per-app capture](https://github.com/Galina-Blokh/rec_and_cc/issues/209),
+      [native settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206),
+      [installer packaging](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
+      [code signing](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
       right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
       `language_models` routing to a pinned ivrit.ai Whisper (#85), right-to-left captions and

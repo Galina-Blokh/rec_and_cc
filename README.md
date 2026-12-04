@@ -29,7 +29,7 @@ account, nothing uploaded.
 - 🌍 **English and Russian** are detected automatically, even when the language switches
   mid-meeting. **Hebrew** can be added (`languages = ["en", "ru", "he"]`): captions and
   transcripts show it right to left (Windows captions reorder RTL text themselves, as Tk does no
-  bidi; verified by unit tests only, no hardware check yet). Hebrew accuracy with the stock model
+  bidi; unit tests cover layout, and visual Hebrew ordering on Windows remains open). Hebrew accuracy with the stock model
   is not yet tuned; for better Hebrew, opt in to the Hebrew-tuned
   [ivrit.ai](https://huggingface.co/ivrit-ai) Whisper: with
   `language_models = { he = "ivrit-ai/whisper-large-v3-turbo-ct2" }` Hebrew regions are
@@ -37,13 +37,12 @@ account, nothing uploaded.
   default model. It is downloaded once, pinned, in the background when a session starts, and needs about
   as much memory again as the default model.
 - 🧠 Local Whisper (`large-v3-turbo`) on the **Apple-silicon GPU** (MLX), with CPU threads
-  working alongside: a 1-hour meeting transcribes in about 2–3 minutes, and the final
-  transcript is ready a moment after recording stops. On Windows, automatic device selection
-  uses a working CUDA runtime or falls back to the CPU.
+  working alongside: a 1-hour meeting transcribes in about 2–3 minutes. The final transcript is ready a moment
+  after recording stops. See [Windows](#windows) for device selection and [the CPU transcription checks](docs/EVALUATION.md#windows-11-hardware).
 - 🟡 Three modes: **Off**, **Ask** (starts recording and asks "Keep it?"), and **Auto**. You
   can also set a different mode per app.
 - 🔐 Permissions are granted from inside the app, with a first-run setup dialog.
-- 💻 macOS today (14.4+). Windows is supported by design (see [Windows](#windows)).
+- 💻 macOS today (14.4+). Windows 11 hardware results and open fixes are listed under [Windows](#windows).
 
 Transcripts are saved to **`~/Documents/Transcribes/<date>/<time>_<app>/`**:
 
@@ -124,7 +123,7 @@ The menu-bar icon shows the state:
 | ⏳ | Transcriptions in progress (number = queued sessions) |
 | ⚠️ (prefix) | A needed permission is missing |
 
-Menu items (macOS menu bar; the Windows tray has the same items unless marked *macOS only*):
+These menu items are available on macOS and Windows unless marked *macOS only*. See the [Windows hardware results](docs/EVALUATION.md#windows-11-hardware) for the native menu and tested shortcut.
 - **Record now** (Windows tray, only while an Ask prompt is pending): answers it with "record".
 - **Mode → Off / Ask / Auto**
 - **Start recording / Stop recording  ⌃⌥R**: manual control. A manual recording only stops
@@ -574,23 +573,31 @@ Windows, delete the folders listed in the table above.
 
 ## Windows
 
+RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified Chrome
+media detection, microphone capture and default-output WASAPI loopback. Windows records
+the full default output. Matching tones in the baseline WAVs were 0.4–0.5 s apart. [Alignment target of 0.25 s](https://github.com/Galina-Blokh/rec_and_cc/issues/224).
+In a 613-second recording on a combined candidate of the startup and resume fixes, the system tone led the
+microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
+final capture source, the system tone led the microphone by 80 and 100 ms (20 ms bins).
+Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+
 The Windows CPU install works without NVIDIA's optional runtime. With automatic device
 selection, an incomplete CUDA 12/cuDNN 9 installation falls back to CPU transcription.
 
-The code includes Windows backends: WASAPI loopback capture (PyAudioWPatch), audio session
-detection (pycaw), a tray icon (pystray), and autostart through the registry. On Windows 11
-hardware the tray menu stayed open across an external mode change, saved the selected mode,
-and responded to Quit. The hardware checks for each feature are tracked in
-[#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
+On the tested laptop, automatic Whisper selection failed on its first inference before [the device fix](https://github.com/Galina-Blokh/rec_and_cc/pull/219).
+[The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep. With [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a menu held open across an external mode change accepted a selection, saved the chosen mode and responded to Quit.
+Ctrl+Shift+R is the default Windows recording shortcut. The default at tested revision `3d8734a5012d` was Ctrl+Alt+R. [Shortcut change](https://github.com/Galina-Blokh/rec_and_cc/pull/221).
+See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware) for the tests and speaker-model download repair.
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc
 uv sync
-uv run recandcc run          # tray icon; enable "Launch at login" from its menu
+uv run recandcc run          # starts the tray application
 ```
 
 Windows needs no system-audio permission. The microphone is controlled in
-*Settings → Privacy → Microphone*, and the tray menu has a shortcut to that page.
+*Settings → Privacy → Microphone*, and the tray menu has a shortcut for it. See the [native menu results](docs/EVALUATION.md#windows-11-hardware)
+for tested actions and the Run-key check.
 
 ## Documentation
 

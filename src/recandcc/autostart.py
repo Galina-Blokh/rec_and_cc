@@ -8,7 +8,9 @@ Otherwise it falls back to ``<current python> -m recandcc run``.
 The plist only takes effect at the next login (we deliberately don't ``launchctl load`` it,
 which would start a second instance right now).
 
-Windows (UNTESTED): ``HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\RecAndCC``.
+Windows registry enable/disable was checked on Windows 11. The first tray after sign-in
+still needs owner verification (#5). The Run value is
+``HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\RecAndCC``.
 """
 
 from __future__ import annotations
