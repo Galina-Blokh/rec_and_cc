@@ -90,7 +90,7 @@ while I decide.*
 ### US-05 Manual recording and global shortcut
 *As the owner, I want to record in-person meetings, where no app does audio.*
 
-- **When** I press ⌃⌥R (Ctrl+Alt+R on Windows) or use the menu, **then** a manual session
+- **When** I press ⌃⌥R on macOS or Ctrl+Shift+R in a new Windows config or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
 - **Given** an open Windows tray menu, **when** the recording it showed ends or changes,
   **then** its stale Start or Stop click is ignored.
@@ -215,6 +215,7 @@ while I decide.*
   implement the same interfaces; CI runs the fast suite on Windows.
 - **Verified on Windows 11:** a native tray popup remained usable across a mode change.
   Selecting Auto persisted the setting, and Quit released the app's run lock.
+- **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
 - **Pending:** completion of the hardware checks in #5, per-app capture and an installer.
 
 ### US-19 Hebrew transcripts and right-to-left captions

@@ -10,7 +10,9 @@ import sys
 import textwrap
 import threading
 import time
+import tomllib
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -24,10 +26,29 @@ from recandcc.hotkey import (
     Hotkey,
     HotkeyError,
     HotkeyListener,
+    WinHotkeyListener,
     parse_hotkey,
 )
 from recandcc.models import Mode
 from recandcc.native import REPO_ROOT
+
+
+@pytest.mark.parametrize("stored", [None, "missing", "", "<ctrl>+<alt>+r"])
+def test_shortcut_defaults_and_explicit_config(tmp_path, stored):
+    from recandcc.config import load_config
+
+    path = tmp_path / "config.toml"
+    if stored == "missing":
+        path.write_text("autostart = false\n", encoding="utf-8")
+    elif stored is not None:
+        path.write_text(f'hotkey = "{stored}"\n', encoding="utf-8")
+    loaded = load_config(path)
+    expected = "<ctrl>+<shift>+r" if sys.platform == "win32" else "<ctrl>+<alt>+r"
+    assert loaded.hotkey == (expected if stored in (None, "missing") else stored)
+    if stored is None:
+        assert tomllib.loads(path.read_text(encoding="utf-8"))["hotkey"] == expected
+    if sys.platform == "win32" and stored is None:
+        assert parse_hotkey(loaded.hotkey).label("win32") == "Ctrl+Shift+R"
 
 
 # ------------------------------------------------------------------ parsing
@@ -77,6 +98,69 @@ def test_windows_mapping():
     assert parse_hotkey("<ctrl>+f12").win32()[1] == 0x7B
     assert parse_hotkey("<alt>+space").win32()[1] == 0x20
     assert parse_hotkey("<cmd>+<ctrl>+q").label("win32") == "Ctrl+Q"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows ctypes message types")
+def test_win32_registration_conflict_and_release(monkeypatch):
+    import ctypes
+
+    from recandcc.hotkey import ERROR_HOTKEY_ALREADY_REGISTERED, WM_QUIT
+
+    user32, kernel32 = Mock(), Mock()
+    released, quit_message = threading.Event(), threading.Event()
+
+    def register(*_):
+        if released.is_set():
+            released.clear()
+            quit_message.clear()
+            return True
+        return False
+
+    def unregister(*_):
+        released.set()
+        return True
+
+    def get_message(*_):
+        if not quit_message.wait(5):
+            raise RuntimeError("test listener did not receive WM_QUIT")
+        return 0
+
+    released.set()
+    user32.RegisterHotKey.side_effect = register
+    user32.UnregisterHotKey.side_effect = unregister
+    user32.GetMessageW.side_effect = get_message
+    user32.PostThreadMessageW.side_effect = lambda *_: quit_message.set()
+    kernel32.GetCurrentThreadId.return_value = 17
+    monkeypatch.setattr(
+        ctypes, "WinDLL", lambda name, **_: {"kernel32": kernel32, "user32": user32}[name]
+    )
+    monkeypatch.setattr(ctypes.windll, "user32", user32)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: ERROR_HOTKEY_ALREADY_REGISTERED)
+    errors = []
+    key = parse_hotkey("<ctrl>+<alt>+<shift>+f11")
+
+    def listener():
+        return WinHotkeyListener(key, lambda: None, lambda kind, _: errors.append(kind))
+
+    first = listener()
+    try:
+        assert first.registered.wait(3)
+        other = listener()
+        other._thread.join(3)
+        assert not other._thread.is_alive()
+        assert not other.registered.is_set()
+        assert errors == ["taken"]
+    finally:
+        first.close()
+    user32.PostThreadMessageW.assert_called_once_with(17, WM_QUIT, 0, 0)
+    user32.UnregisterHotKey.assert_called_once_with(None, 1)
+    assert not first.registered.is_set()
+    again = listener()
+    try:
+        assert again.registered.wait(3)
+    finally:
+        again.close()
+    assert errors == ["taken"]
 
 
 # ------------------------------------------------------------------ controller toggle
@@ -194,13 +278,15 @@ def test_reload_disable_and_failure(tmp_path, monkeypatch):
 
     made[1].on_error("taken", "already registered")
     assert ctrl.hotkey_label == ""
-    assert any("used by another app" in n or "Shortcut" in n for n in notices(ctrl))
+    assert notices(ctrl) == ["Shortcut unavailable"]
 
+    ctrl.apply_hotkey("<cmd>+<shift>+r", factory=factory)
+    assert made[1].closed and not made[2].closed and ctrl.hotkey_label == "⇧⌘R"
     ctrl.apply_hotkey("", factory=factory)  # disabled
-    assert made[1].closed and len(made) == 2 and ctrl.hotkey_label == ""
+    assert made[2].closed and len(made) == 3 and ctrl.hotkey_label == ""
 
     ctrl.apply_hotkey("<cmd>+bogus", factory=factory)  # invalid: toast, no listener
-    assert len(made) == 2 and notices(ctrl) == ["Shortcut not set"]
+    assert len(made) == 3 and notices(ctrl) == ["Shortcut not set"]
 
 
 def test_failure_toast_text(tmp_path, monkeypatch):
