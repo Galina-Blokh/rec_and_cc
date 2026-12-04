@@ -86,3 +86,19 @@ def test_config_has_no_console_requirement(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "stdout", None)
     assert cli._redirected_config_buffer() is None
     assert cli.main(["config"]) == 0
+
+
+def test_config_prints_header_and_warnings_as_each_probe_finishes(capsys, monkeypatch):
+    from recandcc import cli, cloudsync
+
+    def cloud(_path):
+        assert "# logs: " in capsys.readouterr().out
+        return "OneDrive"
+
+    def network(_path):
+        assert "# WARNING: " in capsys.readouterr().out
+        return None
+
+    monkeypatch.setattr(cloudsync, "cloud_sync_provider", cloud)
+    monkeypatch.setattr(cloudsync, "network_volume", network)
+    assert cli.main(["config"]) == 0

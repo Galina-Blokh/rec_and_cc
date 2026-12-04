@@ -457,20 +457,26 @@ def cmd_config(args) -> int:
     from .cloudsync import cloud_sync_provider, network_volume, network_warning_text, warning_text
 
     cfg = load_config()  # creates the default file on first run
-    lines = [f"# {CONFIG_PATH}\n", CONFIG_PATH.read_text(encoding="utf-8"), f"# logs: {LOG_FILE}"]
+    buffer = _redirected_config_buffer()
+    if buffer is not None:
+        sys.stdout.flush()
+
+    def emit(text: str) -> None:
+        if buffer is None:
+            print(text)
+        else:
+            buffer.write((text + "\n").replace("\n", "\r\n").encode("utf-8"))
+            buffer.flush()
+
+    emit(f"# {CONFIG_PATH}\n")
+    emit(CONFIG_PATH.read_text(encoding="utf-8"))
+    emit(f"# logs: {LOG_FILE}")
     provider = cloud_sync_provider(cfg.output_dir)
     if provider:
-        lines.append(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
+        emit(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
     kind = network_volume(cfg.output_dir)
     if isinstance(kind, str):
-        lines.append(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
-    output = "\n".join(lines)
-    # A redirected Windows pipe uses the ANSI code page even when the console is Unicode.
-    if (buffer := _redirected_config_buffer()) is not None:
-        sys.stdout.flush()
-        buffer.write((output + "\n").replace("\n", "\r\n").encode("utf-8"))
-    else:
-        print(output)
+        emit(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
     return 0
 
 
