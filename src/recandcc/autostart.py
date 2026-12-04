@@ -18,6 +18,7 @@ from __future__ import annotations
 import ntpath
 import os
 import plistlib
+import re
 import sys
 from pathlib import Path, PureWindowsPath
 
@@ -61,7 +62,24 @@ def _mac_plist() -> dict:
     }
 
 
+def _installed_launcher() -> Path | None:
+    """Identify the installer's versioned layout, independent of the active revision."""
+    runtime = Path(sys.executable).parent
+    root = runtime.parent
+    if (
+        root.name.lower() == "app"
+        and root.parent.name.lower() == "recandcc"
+        and re.fullmatch(r"v-[0-9a-f]{40}", runtime.name)
+        and (runtime / "build-inputs.json").is_file()
+    ):
+        return root / "RecAndCC.exe"
+    return None
+
+
 def _win_command() -> str:
+    launcher = _installed_launcher()
+    if launcher is not None:
+        return f'"{launcher}" run'
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")  # no console window
     return f'"{pyw if pyw.exists() else exe}" -m recandcc run'
@@ -87,6 +105,18 @@ def _win_entry(key) -> bool:
         value, kind = winreg.QueryValueEx(key, WIN_VALUE)
     except FileNotFoundError:
         return False
+    launcher = _installed_launcher()
+    if launcher is not None:
+        suffix = '" run'
+        if (
+            kind == winreg.REG_SZ
+            and isinstance(value, str)
+            and value.startswith('"')
+            and value.endswith(suffix)
+            and ntpath.normcase(value[1 : -len(suffix)]) == ntpath.normcase(launcher)
+        ):
+            return True
+        raise LoginEntryConflict()
     suffix = '" -m recandcc run'
     if (
         kind == winreg.REG_SZ
@@ -127,6 +157,11 @@ def enable() -> None:
         access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, access) as k:
             if not _win_entry(k):
+                launcher = _installed_launcher()
+                if launcher is not None and not launcher.is_file():
+                    raise OSError(
+                        "The installed launcher is missing. Run setup again to repair it."
+                    )
                 winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, _win_command())
     else:
         raise NotImplementedError(sys.platform)
