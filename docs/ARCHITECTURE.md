@@ -173,6 +173,9 @@ System-audio permission status/request uses the TCC SPI (`TCCAccessPreflight` /
 starting a tap, which triggers the system prompt.
 
 ### Global shortcut without extra permissions
+
+New Windows configs use Ctrl+Shift+R. Global registration takes precedence over the active
+application’s keyboard binding. Existing config files retain their selected shortcut.
 NSEvent global monitors, CGEventTaps and pynput see every keystroke, so macOS requires
 Accessibility / Input Monitoring for them. Carbon's `RegisterEventHotKey` only delivers the
 one registered combination and needs no permission. It is still the supported API for this

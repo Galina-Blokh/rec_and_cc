@@ -125,7 +125,7 @@ Menu items (macOS menu bar; the Windows tray has the same items unless marked *m
 - **Record now** (Windows tray, only while an Ask prompt is pending): answers it with "record".
 - **Mode → Off / Ask / Auto**
 - **Start recording / Stop recording  ⌃⌥R**: manual control. A manual recording only stops
-  when you stop it. The global shortcut **⌃⌥R** (Control+Option+R; Ctrl+Alt+R on Windows) does the same from
+  when you stop it. The global shortcut **⌃⌥R** (Control+Option+R; Ctrl+Shift+R on new Windows installations) does the same from
   any app without opening the menu: it stops whatever is recording, otherwise it starts a
   manual recording, and a small toast confirms it. Change or disable it with `hotkey` in the
   settings.
@@ -222,15 +222,20 @@ faster captions see the `workers` / `model` trade-offs in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The very first recording after the app starts
 shows captions only once the model has loaded (a few seconds).
 
-### In-person meetings: press ⌃⌥R
+### In-person meetings with the global shortcut
 
 A meeting in a room doesn't make any app play or capture audio, so nothing triggers a
-recording unless **Listen for conversations in the room** is on. Otherwise press **⌃⌥R** (Control+Option+R) when it starts and again when it ends. It works in every app, needs
+recording unless **Listen for conversations in the room** is on. On macOS, press **⌃⌥R** (Control+Option+R) when it starts and again when it ends. It works in every app, needs
 no extra permission (no Accessibility / Input Monitoring), and uses the physical R key, so it
 works with a Russian keyboard layout too. While RecAndCC runs, the shortcut belongs to it, so
 the default avoids ⌘⇧R (hard reload in Chrome, Reader in Safari). If another app already
 registered the shortcut, RecAndCC tells you once; pick another one, e.g.
 `hotkey = "<cmd>+<shift>+r"`.
+
+New Windows installations use **Ctrl+Shift+R** to start and stop a manual recording.
+While RecAndCC owns that shortcut, pressing it in a browser also starts or stops recording
+and overrides hard reload. Set `hotkey = "<ctrl>+<alt>+r"` or `hotkey = ""` to keep the
+browser shortcut. Existing config files keep their saved value.
 
 ### When does it record?
 

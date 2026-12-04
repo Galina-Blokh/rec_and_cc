@@ -1,4 +1,4 @@
-"""Global keyboard shortcut (``Config.hotkey``, default ``<ctrl>+<alt>+r``).
+"""Global keyboard shortcut (``Config.hotkey``, Ctrl+Shift+R on Windows, Control+Option+R on macOS).
 
 Neither backend needs an extra permission, and neither sees any other keystrokes:
 
@@ -14,7 +14,7 @@ Neither backend needs an extra permission, and neither sees any other keystrokes
 Combo format (case-insensitive, ``<...>`` optional): modifiers ``<cmd>`` / ``<command>`` /
 ``<super>``, ``<ctrl>`` / ``<control>``, ``<alt>`` / ``<option>`` / ``<opt>``, ``<shift>``,
 ``<win>``, plus one key: ``a``-``z``, ``0``-``9``, ``f1``-``f12``, ``space``. An empty string
-disables the shortcut. On Windows ``<cmd>`` means Ctrl (so the default is Ctrl+Shift+R) and
+disables the shortcut. On Windows ``<cmd>`` means Ctrl and
 ``<win>`` is the Windows key; on macOS ``<win>`` is ⌘.
 
 ``create_listener(text, on_press, on_error)`` returns the right listener for the platform (or

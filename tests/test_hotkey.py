@@ -30,6 +30,20 @@ from recandcc.models import Mode
 from recandcc.native import REPO_ROOT
 
 
+@pytest.mark.parametrize("stored", [None, "", "<ctrl>+<alt>+r"])
+def test_shortcut_defaults_and_explicit_config(tmp_path, stored):
+    from recandcc.config import load_config
+
+    path = tmp_path / "config.toml"
+    if stored is not None:
+        path.write_text(f'hotkey = "{stored}"\n', encoding="utf-8")
+    loaded = load_config(path)
+    expected = "<ctrl>+<shift>+r" if sys.platform == "win32" else "<ctrl>+<alt>+r"
+    assert loaded.hotkey == (expected if stored is None else stored)
+    if sys.platform == "win32" and stored is None:
+        assert parse_hotkey(loaded.hotkey).label("win32") == "Ctrl+Shift+R"
+
+
 # ------------------------------------------------------------------ parsing
 @pytest.mark.parametrize(
     "text, mods, key",
