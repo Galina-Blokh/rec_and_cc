@@ -871,6 +871,7 @@ class SummaryQueue:
         poll_s: float = 1.0,
         needs_key: Callable[[str, Path], None] | None = None,
         on_done: Callable[[Path, bool, bool], None] | None = None,
+        on_move: Callable[[Path, Path], None] | None = None,
     ) -> None:
         self.cfg = cfg
         self.needs_key = needs_key or (lambda provider, directory: None)
@@ -878,8 +879,9 @@ class SummaryQueue:
         self.busy = busy or (lambda: False)
         self.generate = generate
         self.poll_s = poll_s
+        self.on_move = on_move
         self.on_done = on_done or (lambda directory, written, announce: None)
-        self._q: queue.Queue[Path] = queue.Queue()
+        self._q: queue.Queue[tuple[Path, Path]] = queue.Queue()
         self._skipped: set[str] = set()
         self._queued: set[Path] = set()  # queued or running (resolved): never twice at once
         self._announce: set[Path] = set()  # queued or running and asked for: under _queued_lock
@@ -896,7 +898,7 @@ class SummaryQueue:
             if key in self._queued:
                 return
             self._queued.add(key)
-        self._q.put(directory)
+        self._q.put((key, directory))
 
     def join(self) -> None:
         self._q.join()
@@ -905,8 +907,8 @@ class SummaryQueue:
         while self.busy():
             time.sleep(self.poll_s)
 
-    def _job(self, directory: Path) -> None:
-        summarize_session(  # reads cfg now: a config reload may have changed the model
+    def _job(self, directory: Path) -> Path:
+        return summarize_session(  # reads cfg now: a config reload may have changed the model
             directory,
             self.cfg,
             self.generate,
@@ -916,19 +918,34 @@ class SummaryQueue:
 
     def _loop(self) -> None:
         while True:
-            directory = self._q.get()
+            key, directory = self._q.get()
             written = False
             waiting_for_key = None
             try:
                 self._wait_idle()
                 if not directory.exists():
-                    continue  # deleted meanwhile
+                    with self._queued_lock:
+                        requested = key in self._announce
+                    if not requested:
+                        continue
+                    try:
+                        directory = SessionInfo.locate(directory)
+                    except (OSError, ValueError):
+                        continue  # deleted or ambiguous
                 if (directory / SessionInfo.DISCARD_MARKER).exists():
                     clear_pending(directory)
                     continue  # discarded: purge_discarded_sessions deletes it
-                self._job(directory)
+                source = directory
+                directory = self._job(directory).parent
                 clear_pending(directory)
                 written = True
+                if self.on_move and directory != source:
+                    try:
+                        self.on_move(source, directory)
+                    except (
+                        Exception
+                    ) as e:  # UI/search integration cannot invalidate a written summary
+                        log.warning("could not refresh a moved meeting (%s)", type(e).__name__)
             except NeedsKey as e:  # keep the summary owed until a key is saved
                 log.info("summary of %s waits for a %s key", directory.name, e.provider)
                 waiting_for_key = e.provider
@@ -943,7 +960,6 @@ class SummaryQueue:
                 log.error("summary of %s failed: %s", directory.name, type(e).__name__)
                 clear_pending(directory)  # e.g. a broken transcript: don't retry every start
             finally:
-                key = directory.resolve()
                 with self._queued_lock:
                     self._queued.discard(key)
                     announce = key in self._announce

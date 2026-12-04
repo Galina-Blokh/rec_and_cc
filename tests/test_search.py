@@ -547,3 +547,22 @@ def test_a_volume_id_past_sqlite_range_still_indexes(tmp_path, out, monkeypatch)
     idx = index(tmp_path, True)
     assert idx.sync(out) == 1
     assert [h.folder for h in idx.search("budget")]
+
+
+def test_a_meeting_moved_during_an_index_read_is_never_reinserted(tmp_path, out, monkeypatch):
+    from recandcc import search
+
+    old = make_session(out, 1, [seg(1, "sample")])
+    moved = old.with_name("moved-meeting")
+    idx = index(tmp_path, False)
+    assert idx.index_session(old)
+    read = search._read
+
+    def move_after_read(path):
+        parsed = read(path)
+        path.rename(moved)
+        return parsed
+
+    monkeypatch.setattr(search, "_read", move_after_read)
+    assert not idx.index_session(old)
+    assert idx.search("sample") == []

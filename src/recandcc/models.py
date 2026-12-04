@@ -198,8 +198,10 @@ class SessionInfo:
             return d  # explicit existing paths retain their normal CLI semantics
         if d.is_symlink() or d.is_junction() or d.parent.is_symlink() or d.parent.is_junction():
             raise OSError("linked session folder")
-        if d.is_dir() and cls.load(d).id == session_id:
-            return d
+        if d.is_dir():
+            with contextlib.suppress(OSError, ValueError, TypeError, KeyError, AttributeError):
+                if cls.load(d).id == session_id and not (d / cls.DISCARD_MARKER).exists():
+                    return d
         key = session_id or f"{d.parent.name}_{d.name}"
         match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})_(\d{4})\d{2}_.+", key)
         if match and match[1] == d.parent.name:
@@ -207,7 +209,7 @@ class SessionInfo:
             for folder, ident in cls.topic_siblings(d.parent, match[2]):
                 if ident is None:
                     raise OSError("unreadable session identity")
-                if ident == key:
+                if ident == key and not (folder / cls.DISCARD_MARKER).exists():
                     found.append(folder)
             if len(found) == 1:
                 return found[0]

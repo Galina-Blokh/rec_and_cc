@@ -426,6 +426,10 @@ class TranscriptIndex:
             parsed = (_stamp(f), _read(d))  # file I/O outside the write lock
         with self._lock, contextlib.closing(self._connect()) as db:
             removed = self._drop(db, str(d))
+            if parsed is not None and (
+                not f.is_file() or (d / SessionInfo.DISCARD_MARKER).exists()
+            ):
+                parsed = None  # a concurrent rename/delete finished after the read
             if parsed is not None:
                 self._write(db, d, *parsed)
             self._commit(db)

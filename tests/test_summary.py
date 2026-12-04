@@ -1251,3 +1251,27 @@ def test_summarize_session_reads_a_room_start_from_session_json(tmp_path):
     summary.summarize_session(d, Config(), gen)
     summaries = [a for a in asked if not a.startswith("You identify the speakers")]
     assert summaries and all("one of the numbered speakers in the room" in a for a in summaries)
+
+
+def test_queue_reports_the_final_path_and_clears_the_moved_marker(tmp_path, monkeypatch):
+    directory = make_session(tmp_path, [seg("x")])
+    moved = directory.with_name("new-directory")
+    reports = []
+
+    def move(_directory, *_args, **_kwargs):
+        return _directory.rename(moved) / summary.SUMMARY_NAME
+
+    monkeypatch.setattr(summary, "summarize_session", move)
+    moves = []
+
+    def on_move(source, target):
+        moves.append((source, target))
+        raise RuntimeError("test an unavailable index")
+
+    q = summary.SummaryQueue(Config(), on_done=lambda *args: reports.append(args), on_move=on_move)
+    q.submit(directory, announce=True)
+    q.join()
+    assert moves == [(directory, moved)]
+    assert reports == [(moved, True, True)]
+    assert not (moved / summary.PENDING_MARKER).exists()
+    assert not directory.exists() and not q._queued and not q._announce

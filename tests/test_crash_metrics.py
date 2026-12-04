@@ -200,3 +200,26 @@ def test_faulthandler_goes_to_the_faults_file(monkeypatch, tmp_path):
         assert faults.exists()
     finally:
         logging_setup._faults_file.close()
+
+
+def test_both_log_handlers_redact_topic_paths_even_in_tracebacks(monkeypatch, tmp_path, capsys):
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    monkeypatch.setattr(root, "_recandcc_configured", False, raising=False)
+    monkeypatch.setattr(logging_setup, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(logging_setup, "LOG_FILE", tmp_path / "app.log")
+    monkeypatch.setattr(logging_setup, "install_crash_handlers", lambda _f: None)
+    topic = "Private-" + "שם"
+    path = tmp_path / f"2026-10-26_1403_{topic}" / "summary.md"
+    try:
+        logging_setup.setup_logging()
+        try:
+            raise OSError(str(path))
+        except OSError:
+            logging.getLogger("recandcc.test").exception("could not read %s", path)
+        for output in ((tmp_path / "app.log").read_text("utf-8"), capsys.readouterr().err):
+            assert "Traceback" in output and "2026-10-26_1403_…" in output
+            assert topic not in output
+    finally:
+        for handler in root.handlers:
+            handler.close()

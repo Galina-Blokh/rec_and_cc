@@ -65,6 +65,7 @@ from .common import (
     keep_prompt_text,
     open_output_folder,
     open_path,
+    open_session_async,
     reveal_logs,
     transcript_label,
 )
@@ -77,7 +78,6 @@ from .present import (
     SIGN_OUT_TITLE,
     forgot_notice,
     language_menu,
-    live_transcript_target,
     named_notice,
     prompt_notice,
     record_item_title,
@@ -456,16 +456,17 @@ class TkNotes:
         note = self.notes[index]
         if action == "Rename…":
             if (title := ask and ask("rename", note)) is not None:
-                self.ctrl.note_action_async(note.directory, "rename", title)
+                note.act(self.ctrl.note_action_async, "rename", title)
         elif action == "Delete…":
             if ask and ask("delete", note):
-                self.ctrl.note_action_async(note.directory, "delete")
+                note.act(self.ctrl.note_action_async, "delete")
         elif action == notes_ui.SUMMARIZE:
             if action in notes_ui.note_actions(note):
-                self.ctrl.note_action_async(note.directory, "summarize")
+                note.act(self.ctrl.note_action_async, "summarize")
         elif action in notes_ui.note_actions(note):
-            target = notes_ui.action_target(note, action)
-            threading.Thread(target=open_path, args=(target,), daemon=True).start()
+            threading.Thread(
+                target=notes_ui.open_note, args=(note, action, open_path), daemon=True
+            ).start()
 
     def _run(self) -> None:
         try:
@@ -730,10 +731,12 @@ class TrayApp:
             )
 
         def recent():
-            items = [
-                Item(transcript_label(p), (lambda p=p: lambda: open_path(p))())  # noqa: B023 — p is bound by the default arg
-                for p in self.ctrl.recent
-            ]
+            def item(path):
+                return Item(
+                    transcript_label(path), lambda: open_session_async(path.parent, open_path)
+                )
+
+            items = [item(path) for path in self.ctrl.recent]
             return [
                 *(items or [Item("(none yet)", None, enabled=False)]),
                 pystray.Menu.SEPARATOR,  # greyed out unless transcription.speaker_names is on
@@ -900,7 +903,7 @@ class TrayApp:
 
     def _open_live(self) -> None:
         if self._live_dir:
-            open_path(live_transcript_target(self._live_dir))
+            open_session_async(self._live_dir, open_path, live=True)
 
     def _live_started(self, session_id: str, title: str) -> None:
         self._live_id = session_id
@@ -1045,7 +1048,7 @@ class TrayApp:
             try:
                 i = self._dialog(pick["title"], pick["prompt"], choices=labels, ok=pick["ok"])
                 if isinstance(i, int) and 0 <= i < len(choices):
-                    self.ctrl.note_action_async(choices[i].directory, "summarize", reopen=False)
+                    choices[i].act(self.ctrl.note_action_async, "summarize", reopen=False)
             finally:
                 with self._naming_lock:
                     self._summary_open = False

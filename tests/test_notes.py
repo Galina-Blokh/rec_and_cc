@@ -323,7 +323,7 @@ def test_mac_dialog_flow(tmp_path):
     listed = notes.scan_notes(tmp_path)
     acted, opened = [], []
 
-    def act(directory, action, title="", reopen=True):
+    def act(directory, action, title="", reopen=True, **kwargs):
         acted.append((directory, action, title, reopen))
 
     def run(*answers):
@@ -383,7 +383,7 @@ def test_summary_pick_lists_only_meetings_with_a_transcript(tmp_path):
     assert [n.directory for n in notes.summary_choices(listed)] == [done.directory]
     shown, acted = [], []
 
-    def act(directory, action, reopen=True):
+    def act(directory, action, reopen=True, **kwargs):
         acted.append((directory, action, reopen))
 
     notes.run_summary_pick(listed, lambda s: shown.append(s) or "1. x", act)
@@ -508,7 +508,7 @@ def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch):
     app._notes_lock = threading.Lock()
     app.ctrl = types.SimpleNamespace(
         events=queue.Queue(),
-        note_action_async=lambda d, action, reopen=True: (
+        note_action_async=lambda d, action, reopen=True, **kwargs: (
             acted.append((d, action, reopen)),
             picked.set(),
         ),
@@ -521,3 +521,58 @@ def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch):
     app._drain_events()
     assert notices[-1] == ("Summary ready", "zoom.us")
     assert opened == [s.directory / "summary.md"]
+
+
+def test_mixed_names_use_recording_time_even_at_the_listing_limit(tmp_path):
+    from recandcc.ui.common import latest_finished_session, transcript_label
+
+    old = make_session(tmp_path, "2026-10-26_1410_Earlier-topic", T0)
+    new = make_session(tmp_path, "140319_zoom", T0 + timedelta(seconds=7))
+    for info in (new, old):
+        write_transcript(info.directory)
+    assert notes.scan_notes(tmp_path, limit=1)[0].directory == new.directory
+    assert latest_finished_session(tmp_path) == new.directory / "transcript.md"
+    assert transcript_label(old.directory / "transcript.md") == "2026-10-26 14:10 Earlier-topic"
+
+
+def test_stale_note_opens_and_renames_the_selected_meeting(tmp_path):
+    old = make_session(tmp_path, "140312_zoom", T0)
+    old.id = f"{old.directory.parent.name}_{old.directory.name}"
+    old.save()
+    write_transcript(old.directory)
+    row = notes.scan_notes(tmp_path)[0]
+    moved = old.directory.rename(old.directory.with_name("2026-10-26_1403_Project-topic"))
+    make_session(tmp_path, old.directory.name, T0)
+    opened = []
+    notes.open_note(row, "Open transcript", opened.append)
+    assert opened == [moved / "transcript.md"]
+    ctrl = _ctrl(tmp_path)
+    row.act(ctrl.note_action_async, "rename", "Owner title")
+    _wait_for(ctrl, "notes")
+    assert SessionInfo.load(moved).title == "Owner title"
+    assert SessionInfo.load(old.directory).title is None
+    assert notes.delete_session(tmp_path / "absent", tmp_path) == "failed"
+
+
+def test_cli_uses_the_current_folder_for_speaker_and_summary_actions(tmp_path, monkeypatch):
+    from recandcc import cli
+    from recandcc.config import Config
+    from recandcc.transcribe import summary, voices
+
+    old = make_session(tmp_path, "140312_zoom", T0)
+    old.id = f"{old.directory.parent.name}_{old.directory.name}"
+    old.save()
+    write_transcript(old.directory)
+    moved = old.directory.rename(old.directory.with_name("2026-10-26_1403_Project-topic"))
+    (moved / "summary.md").touch()
+    cfg = Config(output_dir=tmp_path)
+    cfg.transcription.speaker_names = True
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    monkeypatch.setattr(
+        voices, "name_speaker", lambda *_: types.SimpleNamespace(name="Test", count=1)
+    )
+    assert cli.main(["name-speaker", str(old.directory), "Speaker 1", "Test"]) == 0
+    assert (moved / summary.PENDING_MARKER).is_file()
+    monkeypatch.setattr(summary, "summarize_session", lambda d, _cfg: d / "summary.md")
+    assert cli.main(["summarize", str(old.directory)]) == 0
+    assert not (moved / summary.PENDING_MARKER).exists()
