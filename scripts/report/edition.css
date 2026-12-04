@@ -1,0 +1,11 @@
+/* The document supplies its own colours. Let chart data scroll inside each card on phones. */
+.edition-gallery .edition-plot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.edition-gallery .edition-plot { min-width: 0; }
+.edition-gallery .plot, .edition-gallery details { overflow-x: auto; }
+.edition-gallery .plot svg { height: auto; width: 100%; min-width: 560px; max-width: none; }
+.edition-gallery :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+#sources code { overflow-wrap: anywhere; }
