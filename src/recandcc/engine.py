@@ -5,8 +5,9 @@ Threading model
 * One background thread runs ``tick()`` every ``poll_interval_s`` (or immediately when a
   command arrives). ``tick()`` is the *only* place that calls ``recorder.start/stop`` and
   ``queue.submit``, so recorder operations are naturally serialised.
-* UI threads call ``start_manual()``, ``stop()``, ``respond()``, ``set_mode()``: these just
-  enqueue a command / mutate small state under ``self._lock`` and wake the thread.
+* UI threads call ``start_manual()``, ``record_from_menu()``, ``stop()``, ``respond()`` and
+  ``set_mode()``: these enqueue a command or update small state under ``self._lock`` and wake
+  the thread.
 * One lock (``self._lock``) guards all state. Nothing blocking (monitor snapshot, recorder
   start/stop, config save, callbacks) runs while it is held.
 * ``on_session_start(session)`` / ``on_session_end(session | None, kept)`` (used for live
@@ -36,7 +37,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .config import Config, DetectionConfig
 from .models import (
@@ -178,6 +179,10 @@ class EngineState:
     manual: bool = False
     prompt_id: int | None = None
     session_dir: str | None = None
+    recording_token: object | None = field(default=None, repr=False, compare=False)
+
+    def _menu_target(self):
+        return self.status, self.recording_token if self.status == RECORDING else self.prompt_id
 
     def _key(self):
         return (self.status, self.mode, self.app, self.kind, self.manual, self.prompt_id)
@@ -203,6 +208,7 @@ class _Rec:
     # Started while asking the user (ask mode): kept or discarded depending on the answer.
     provisional: bool = False
     room_mic: bool = False  # the mic track is the room monitor's stream (keep it open)
+    token: object = field(default_factory=object, repr=False, compare=False)
 
 
 class Engine:
@@ -331,6 +337,10 @@ class Engine:
         with self._own_pids_lock:
             self.own_pids = self.own_pids | {pid} if own else self.own_pids - {pid}
 
+    def record_from_menu(self, shown: EngineState) -> None:
+        """Apply the displayed start/stop intent only while its session is still current."""
+        self._command(("record_from_menu", shown))
+
     def start_manual(self) -> None:
         self._command(("start_manual",))
 
@@ -403,6 +413,7 @@ class Engine:
                 r.manual,
                 self._prompt.id if self._prompt is not None else None,  # "keep it?" pending
                 str(r.session.directory) if r.session else None,
+                r.token,
             )
         if self._prompt is not None:
             p = self._prompt
@@ -507,7 +518,13 @@ class Engine:
             # --- commands from the UI
             cmds, self._commands = self._commands, []
             for cmd in cmds:
-                if cmd[0] == "start_manual":
+                action = cmd[0]
+                if action == "record_from_menu":
+                    shown, current = cmd[1], self._state_locked()
+                    if shown._menu_target() != current._menu_target():
+                        continue
+                    action = "stop" if shown.status == RECORDING else "start_manual"
+                if action == "start_manual":
                     if self._rec is None:
                         self._prompt = None
                         self._rec = _Rec(None, None, TriggerKind.MANUAL, now, manual=True)
@@ -515,7 +532,7 @@ class Engine:
                         stop_req = False
                     else:
                         self._rec.manual = True  # pin the running session: no auto-stop
-                elif cmd[0] == "stop":
+                elif action == "stop":
                     if self._rec is not None and start_req is None:
                         if self._rec.key:
                             self._suppressed.add(self._rec.key)

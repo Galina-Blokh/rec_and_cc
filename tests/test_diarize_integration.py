@@ -2,7 +2,7 @@
 
 Run: uv run pytest -m slow tests/test_diarize_integration.py -v -s
 The speaker model is downloaded once into the cache dir; after that the test runs with all
-network access blocked (proxy to a closed port + urlopen patched to fail).
+network access blocked (proxy to a closed port + speaker transport patched to fail).
 Whisper model: RECANDCC_TEST_MODEL (default "large-v3-turbo", the app default, so it is cached).
 
 Stories: US-12, US-33.
@@ -84,12 +84,12 @@ def offline():
     for var in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"):
         mp.setenv(var, "http://127.0.0.1:9")
     # No HF_HUB_OFFLINE: huggingface_hub reads it once at import, so it would leak into later
-    # tests in the same process. The dead proxy + urlopen patch already block all network.
+    # tests in the same process. The dead proxy + speaker transport patch already block all network.
 
     def no_network(*a, **k):
         raise AssertionError("network access after the model was downloaded")
 
-    mp.setattr(diarize.urllib.request, "urlopen", no_network)
+    mp.setattr(diarize, "_open", no_network)
     yield
     mp.undo()
 

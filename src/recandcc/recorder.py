@@ -320,7 +320,7 @@ SourceFactory = Callable[[], AudioSource]
 # Called with no argument (all system audio) or with an AppTarget (only that app's audio).
 SystemSourceFactory = Callable[..., AudioSource]
 # listener(track, start_frame, frames): ``start_frame`` is the sample index of frames[0] in the
-# track's timeline (= in its WAV), so a mic track that joined mid-session starts at its padding.
+# track's WAV, including leading silence for a late device start or a mid-session join.
 FrameListener = Callable[[Track, int, np.ndarray], None]
 # Captured audio kept per track to replay to a listener added after the session started.
 REPLAY_SECONDS = 10.0
@@ -429,6 +429,11 @@ class _TrackWriter:
         self.recorder._note_level(level)
         block = frames.copy()
         with self._tap_lock:
+            if self.frames_received == 0 and block.size and self.source.timeline_origin is not None:
+                first_sample = self.source.timeline_start
+                if first_sample is not None:
+                    lead = round((first_sample - self.source.timeline_origin) * SAMPLE_RATE)
+                    self._pad_locked(max(0, lead))
             start = self.frames_received
             self.frames_received += block.size
             self._recent.append((start, block))
@@ -475,11 +480,12 @@ class _TrackWriter:
             self._listeners = tuple(c for c in self._listeners if c is not cb)
 
     def pad_silence(self, frames: int) -> None:
-        """Queue ``frames`` zeros ahead of any captured audio (track joining mid-session).
-        Listeners are not sent the zeros: the first captured block's ``start_frame`` already
-        includes the padding."""
+        """Keep WAV and listener offsets together when adding silence during a device change."""
         with self._tap_lock:
-            self.frames_received += frames
+            self._pad_locked(frames)
+
+    def _pad_locked(self, frames: int) -> None:
+        self.frames_received += frames
         self._padding += frames
         if frames:
             self.q.put_nowait(frames)  # an int: no memory held for the zeros
@@ -743,6 +749,7 @@ class Recorder:
                 plan.reverse()
 
             writers: list[_TrackWriter] = []
+            align_to = None
             preroll = 0  # frames the room mic replayed from before the trigger
             for track, factory in plan:
                 room_mic = mic_source is not None and track == Track.ME
@@ -750,10 +757,19 @@ class Recorder:
                 det = self.cfg.detection
                 replay = max(det.room_preroll_s, det.room_window_s) + 5 if mic_source else 0.0
                 w = self._open_track(
-                    session, track, factory, pad_frames=preroll, replay_s=replay, preroll=room_mic
+                    session,
+                    track,
+                    factory,
+                    pad_frames=preroll,
+                    replay_s=replay,
+                    preroll=room_mic,
+                    align_to=align_to,
+                    start_clock=track == Track.OTHERS and mic_source is None and want_mic,
                 )
                 if w is not None:
                     writers.append(w)
+                    if track == Track.OTHERS:
+                        align_to = w.source.timeline_origin
                     if room_mic:  # replayed synchronously by start(): the others start padded
                         preroll = w._padding
 
@@ -785,6 +801,8 @@ class Recorder:
         pad_frames: int = 0,
         replay_s: float = 0.0,
         preroll: bool = False,
+        align_to: float | None = None,
+        start_clock: bool = False,
     ) -> _TrackWriter | None:
         """Create and start one track; None (logged) if its source can't be started.
         ``preroll``: the source replays earlier audio inside ``start()``; those frames are not
@@ -793,6 +811,10 @@ class Recorder:
         try:
             src = factory()
             w = _TrackWriter(track, path, src, self)
+            if start_clock and getattr(src, "supplies_capture_clock", False):
+                # Native first-block stamps and the origin must use the same clock.
+                align_to = time.monotonic()
+            src.timeline_origin = align_to
             # A room source knows its pre-roll (a low outside sensitivity widens it).
             src_preroll = getattr(src, "preroll_s", None)
             if isinstance(src_preroll, int | float) and replay_s:
@@ -988,6 +1010,9 @@ class Recorder:
                 self._finalize_later(session.directory, stuck)
             self._session, self._writers, self._listeners = None, [], ()
             self.last_peaks = {w.track: w.peak for w in writers}
+            for w in writers:
+                if w.source.timeline_origin is not None:
+                    log.info("Windows %s startup padding: %d frames", w.track, w._padding)
             self.last_dropped = {w.track: w.dropped_frames / SAMPLE_RATE for w in writers}
             session.ended_at = datetime.now().astimezone()
 

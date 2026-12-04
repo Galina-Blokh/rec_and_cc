@@ -9,6 +9,8 @@ Stories: US-11.
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 import threading
 import time
 from datetime import datetime, timedelta
@@ -29,6 +31,10 @@ SPEEDUP = 10.0  # feed at 10x real time
 BLOCK = SAMPLE_RATE // 10  # 100 ms
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin" or not (shutil.which("say") and shutil.which("afconvert")),
+    reason="requires macOS say and afconvert",
+)
 def test_live_end_to_end(tmp_path):
     en_o, ru_o, en_me = (
         tts(EN_OTHERS, "Samantha", tmp_path),

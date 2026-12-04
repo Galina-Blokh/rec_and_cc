@@ -36,6 +36,7 @@ import shutil
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from collections.abc import Callable, Collection, Sequence
@@ -68,10 +69,12 @@ class ModelFile:
 # 3D-Speaker CAM++ trained on a large zh+en corpus ("common_advanced"), Apache-2.0. Chosen over
 # the VoxCeleb CAM++/ERes2Net, WeSpeaker ResNet34 and NeMo TitaNet models: best clustering on
 # en/ru test voices, insensitive to the threshold, and the fastest of them.
+# The mutable GitHub release changed bytes. This revision carries the original verified model.
 EMBEDDING_MODEL = ModelFile(
     name="3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
     url=(
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+        "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/"
+        "0743f301363dec56491a490f6d6cbc9d67f9a3bf/"
         "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
     ),
     sha256="aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
@@ -163,6 +166,17 @@ def model_path(model: ModelFile = EMBEDDING_MODEL, download: bool = True) -> Pat
     return path
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.URLError("refusing non-https speaker model redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(url: str) -> Any:
+    return urllib.request.build_opener(_HttpsOnlyRedirect).open(url, timeout=DOWNLOAD_TIMEOUT_S)
+
+
 def _download(model: ModelFile, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.part")
@@ -173,10 +187,14 @@ def _download(model: ModelFile, path: Path) -> None:
     digest = hashlib.sha256()
     try:
         with (
-            urllib.request.urlopen(model.url, timeout=DOWNLOAD_TIMEOUT_S) as r,  # noqa: S310 - https only, checked above
+            _open(model.url) as r,
             tmp.open("wb") as f,
         ):
+            received = 0
             while block := r.read(1 << 20):
+                received += len(block)
+                if not model.member and received > model.size:
+                    raise ValueError(f"{model.name}: download exceeds pinned size")
                 digest.update(block)
                 f.write(block)
         if digest.hexdigest() != model.sha256:
