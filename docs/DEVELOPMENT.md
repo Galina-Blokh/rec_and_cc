@@ -198,8 +198,32 @@ token usage from the local Claude Code session logs (counts only, never prompt t
 page from that file alone, so every number and sentence comes from one place. `refresh.sh`
 reads `GH_TOKEN`, or `git_api_key_0307` from `~/.env`, and prints what moved since the last
 run. `artifact.html` is the same page without its `<html>` wrapper, for hosts that add
-their own. Refresh after each merge; `.report/` is git-ignored. Claude cost is an estimate at
+their own. `.report/` is git-ignored. Claude cost is an estimate at
 Anthropic list prices (the table is in `collect.py`).
+
+### Reproducing the dated workshop edition
+
+The dated edition keeps the 17 November 2026 analysis and 27 original figures beside a
+new GitHub snapshot, updated appendices and six Windows and project plots. Its inputs are
+the byte-pinned archive under `docs/reports/archive/`, the collector JSON and a private
+release record. From a repository checkout, capture the three matching ledger references
+and the exact collector bytes together.
+
+**Reproduce the published HTML.** Place the original private collector JSON and release
+record in `.report/data.json` and `.report/release.json`. Run the following offline and
+compare the result with the checked-in standalone page.
+
+```powershell
+uv run --no-sync python scripts/report/edition.py --data .report/data.json --release .report/release.json --out-dir .report/edition
+if ((Get-FileHash .report/edition/report.html).Hash -ne (Get-FileHash docs/reports/workshop.html).Hash) {
+    throw "Generated page differs from the checked-in report"
+}
+```
+
+The private release record binds the raw file's SHA-256 and collection time, positive
+API call count and matching remote-before, remote-after and local origin/main commits.
+The generated manifest records the hashes of the private release record, original archive,
+standalone HTML and wrapper-stripped fragment. Keep the source JSON and API cache private.
 
 ## Third-party licences (transcript export)
 

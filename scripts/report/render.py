@@ -320,7 +320,7 @@ CSS = Path(__file__).with_name("report.css")
 JS = Path(__file__).with_name("report.js")
 
 
-def render(d: dict, now: datetime | None = None) -> str:
+def render(d: dict, now: datetime | None = None, *, appendix_time=uk) -> str:
     s, ser, cm, ci, cl = d["summary"], d["series"], d["commits"], d["ci"], d["claude"]
     prs, issues = d["prs"], d["issues"]
     merged = [p for p in prs if p["state"] == "merged"]
@@ -1278,7 +1278,7 @@ def render(d: dict, now: datetime | None = None) -> str:
             e(p["title"]),
             e(p["author"]),
             p["state"],
-            uk(p["opened"]),
+            appendix_time(p["opened"]),
             dur(p["cycle_min"]),
             n(p["lines"]),
             p["files"],
@@ -1296,8 +1296,8 @@ def render(d: dict, now: datetime | None = None) -> str:
             i["state"],
             e(", ".join(i["labels"]) or "–"),
             e(", ".join(i["assignees"]) or "–"),
-            uk(i["opened"]),
-            uk(i["closed"]),
+            appendix_time(i["opened"]),
+            appendix_time(i["closed"]),
             " ".join(f"#{x}" for x in i["closed_by_pr"]) or "–",
         ]
         for i in issues
@@ -1308,7 +1308,7 @@ def render(d: dict, now: datetime | None = None) -> str:
             e(r["branch"] or ""),
             e(r["event"]),
             e(r["conclusion"]),
-            uk(r["at"]),
+            appendix_time(r["at"]),
             r["minutes"],
         ]
         for r in ci["list"]
