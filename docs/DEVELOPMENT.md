@@ -50,6 +50,9 @@ docs/                           this documentation
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.
 
+To build the portable Windows x64 interpreter and runtime wheels, follow
+[ADR 0015](adr/0015-windows-runtime.md).
+
 ## Pull requests and AI review
 
 Changes go through pull requests, not straight to `main`:
