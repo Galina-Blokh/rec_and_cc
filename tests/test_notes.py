@@ -494,7 +494,9 @@ def test_a_summary_picked_from_the_picker_does_not_reopen_meeting_notes(tmp_path
     assert _wait_for(c, "notes")[1] == []
 
 
-def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch):
+def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch, caplog):
+    from unittest.mock import Mock
+
     pytest.importorskip("rumps")
     from recandcc.ui import mac
 
@@ -504,6 +506,9 @@ def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch):
     monkeypatch.setattr(mac, "osascript", lambda script, timeout=None: "1. x")
     monkeypatch.setattr(mac, "open_path", opened.append)
     app = mac.MacApp.__new__(mac.MacApp)  # only the picker wiring: no menu, no timer
+    app._toast = types.SimpleNamespace(show=Mock(side_effect=RuntimeError("sensitive topic")))
+    app._notify("toast", "sensitive topic")
+    assert "RuntimeError" in caplog.text and "sensitive topic" not in caplog.text
     app._notify = lambda title, message: notices.append((title, message))
     app._notes_lock = threading.Lock()
     app.ctrl = types.SimpleNamespace(
@@ -523,26 +528,20 @@ def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch):
     assert opened == [s.directory / "summary.md"]
 
 
-def test_mixed_names_use_recording_time_even_at_the_listing_limit(tmp_path):
+def test_stale_note_opens_and_renames_the_selected_meeting(tmp_path):
     from recandcc.ui.common import latest_finished_session, transcript_label
 
-    old = make_session(tmp_path, "2026-10-26_1410_Earlier-topic", T0)
-    new = make_session(tmp_path, "140319_zoom", T0 + timedelta(seconds=7))
-    for info in (new, old):
-        write_transcript(info.directory)
-    assert notes.scan_notes(tmp_path, limit=1)[0].directory == new.directory
-    assert latest_finished_session(tmp_path) == new.directory / "transcript.md"
-    assert transcript_label(old.directory / "transcript.md") == "2026-10-26 14:10 Earlier-topic"
-
-
-def test_stale_note_opens_and_renames_the_selected_meeting(tmp_path):
     old = make_session(tmp_path, "140312_zoom", T0)
     old.id = f"{old.directory.parent.name}_{old.directory.name}"
     old.save()
     write_transcript(old.directory)
     row = notes.scan_notes(tmp_path)[0]
     moved = old.directory.rename(old.directory.with_name("2026-10-26_1403_Project-topic"))
-    make_session(tmp_path, old.directory.name, T0)
+    make_session(tmp_path, old.directory.name, T0 + timedelta(seconds=7))
+    write_transcript(old.directory)
+    assert notes.scan_notes(tmp_path, limit=1)[0].directory == old.directory
+    assert latest_finished_session(tmp_path) == old.directory / "transcript.md"
+    assert transcript_label(moved / "transcript.md") == "2026-10-26 14:03 Project-topic"
     opened = []
     notes.open_note(row, "Open transcript", opened.append)
     assert opened == [moved / "transcript.md"]

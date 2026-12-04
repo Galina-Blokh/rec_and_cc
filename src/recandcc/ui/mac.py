@@ -210,8 +210,8 @@ class MacApp(rumps.App):
 
                 self._toast = ToastPanel()
             self._toast.show(title, message)
-        except Exception:
-            log.exception("could not show notification: %s — %s", title, message)
+        except Exception as e:  # a toast or its exception can contain an owner's private words
+            log.error("could not show notification (%s)", type(e).__name__)
 
     # ------------------------------------------------------------------ main thread
     def _tick(self, _timer) -> None:

@@ -890,6 +890,9 @@ class SummaryQueue:
 
     def submit(self, directory: Path, announce: bool = False) -> None:
         directory = Path(directory)
+        if announce and not directory.is_dir():
+            with contextlib.suppress(OSError, ValueError):
+                directory = SessionInfo.locate(directory)
         mark_pending(directory)  # removed when done; startup re-queues it if we quit first
         key = directory.resolve()
         with self._queued_lock:
@@ -919,7 +922,7 @@ class SummaryQueue:
     def _loop(self) -> None:
         while True:
             key, directory = self._q.get()
-            written = False
+            written = redirected = False
             waiting_for_key = None
             try:
                 self._wait_idle()
@@ -929,9 +932,11 @@ class SummaryQueue:
                     if not requested:
                         continue
                     try:
-                        directory = SessionInfo.locate(directory)
+                        self.submit(SessionInfo.locate(directory), announce=True)
+                        redirected = True  # the current key owns its marker and notification
                     except (OSError, ValueError):
-                        continue  # deleted or ambiguous
+                        pass  # deleted or ambiguous
+                    continue
                 if (directory / SessionInfo.DISCARD_MARKER).exists():
                     clear_pending(directory)
                     continue  # discarded: purge_discarded_sessions deletes it
@@ -942,9 +947,7 @@ class SummaryQueue:
                 if self.on_move and directory != source:
                     try:
                         self.on_move(source, directory)
-                    except (
-                        Exception
-                    ) as e:  # UI/search integration cannot invalidate a written summary
+                    except Exception as e:  # noqa: BLE001 - the summary is already written
                         log.warning("could not refresh a moved meeting (%s)", type(e).__name__)
             except NeedsKey as e:  # keep the summary owed until a key is saved
                 log.info("summary of %s waits for a %s key", directory.name, e.provider)
@@ -968,7 +971,7 @@ class SummaryQueue:
                 try:  # before task_done: join() also waits for the callback
                     if waiting_for_key is not None:
                         self.needs_key(waiting_for_key, directory)
-                    else:
+                    elif not redirected:
                         self.on_done(directory, written, announce)
                 except Exception as e:  # noqa: BLE001 - a callback must never kill the thread
                     log.error("summary callback failed: %s", type(e).__name__)

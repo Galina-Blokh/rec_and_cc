@@ -1275,3 +1275,34 @@ def test_queue_reports_the_final_path_and_clears_the_moved_marker(tmp_path, monk
     assert reports == [(moved, True, True)]
     assert not (moved / summary.PENDING_MARKER).exists()
     assert not directory.exists() and not q._queued and not q._announce
+
+
+def test_relocated_summary_deduplicates_and_announces_after_sign_in(tmp_path, monkeypatch):
+    old = make_session(tmp_path, [seg("x")])
+    info = SessionInfo.load(old)
+    info.id = f"{old.parent.name}_{old.name}"
+    info.save()
+    moved = old.rename(old.with_name(f"{old.parent.name}_{old.name[:4]}_Test-topic"))
+    gate, calls, reports = threading.Event(), [], []
+
+    def job(directory, *_args, **_kw):
+        calls.append(directory)
+        if len(calls) == 1:
+            raise summary.NeedsKey("openai", "test")
+        return directory / summary.SUMMARY_NAME
+
+    monkeypatch.setattr(summary, "summarize_session", job)
+    q = summary.SummaryQueue(
+        Config(),
+        busy=lambda: not gate.is_set(),
+        poll_s=0.001,
+        on_done=lambda *args: reports.append(args),
+    )
+    q.submit(old, announce=True)
+    q.submit(moved)
+    gate.set()
+    q.join()
+    assert calls == [moved] and (moved / summary.PENDING_MARKER).exists()
+    q.submit(moved)
+    q.join()
+    assert reports == [(moved, True, True)] and not q._announce

@@ -224,10 +224,8 @@ def open_session_async(directory: Path | str, opener, *, live: bool = False) -> 
 
 
 def latest_finished_session(output_dir: Path) -> Path | None:
-    """The transcript.md of the session that started last and has a transcript.json (a live
-    or still-transcribing one has only transcript.md). Walks <day>/<time>_<app> folders newest
-    first by name, not mtime (a re-transcribed old session isn't "latest"), and stops at the
-    first hit, so a big or synced library isn't scanned. Unreadable entries are skipped."""
+    """The newest completed transcript by recording time, scanning one day at a time.
+    A live or still-transcribing meeting has no transcript.json yet."""
 
     def names(directory: Path) -> list[Path]:
         try:
