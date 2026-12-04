@@ -311,6 +311,16 @@ offset. An idle loopback holds back one input buffer before filling silence, the
 only the missing samples before the first real packet. Callback delivery and device
 latency can still affect initial alignment. Room pre-roll follows its own timeline.
 
+When playback resumes after a gap, the Windows loopback worker places the next packet
+using its ADC timestamp and the local time recorded at callback delivery. If the endpoint
+supplies unusable timestamps, the worker estimates capture time from the delivery time
+and last valid input latency, or one buffer if none was reported yet. Idle polling
+reserves at least one buffer before writing silence. The `recandcc.capture.system_win`
+logger at DEBUG records a resumed packet's target, placement, inserted frames, overlap
+and native status from the resampling worker.
+Stopping during an idle gap flushes the reserved interval. PCM is kept if a late packet
+overlaps silence already emitted.
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
