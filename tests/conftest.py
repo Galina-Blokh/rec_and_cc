@@ -27,6 +27,21 @@ def fake_keychain():
 
 
 @pytest.fixture(autouse=True)
+def _no_native_cuda_probe(request, monkeypatch):
+    if (
+        request.node.get_closest_marker("slow") is None
+        and request.module.__name__ != "test_windows_device"
+    ):
+        from recandcc import windows_device
+
+        # Fast model fakes have no native CUDA runtime. Isolate process-wide probe state.
+        monkeypatch.setattr(
+            windows_device, "_verified", {"int8": "available", "float32": "available"}
+        )
+        monkeypatch.setattr(windows_device, "_run_probe", lambda *_: "available")
+
+
+@pytest.fixture(autouse=True)
 def _no_diarization_model(request, monkeypatch):
     """Fast tests never download or load the speaker model: diarization runs but finds no
     model (as when offline), so transcripts keep "Others". Slow tests use the real one."""

@@ -35,7 +35,7 @@ account, nothing uploaded.
   default model. It is downloaded once, pinned, in the background when a session starts, and needs about
   as much memory again as the default model.
 - 🧠 Local Whisper (`large-v3-turbo`) on the **Apple-silicon GPU** (MLX), with CPU threads
-  working alongside: a 1-hour meeting transcribes in about 2–3 minutes. Windows uses the CPU.
+  working alongside: a 1-hour meeting transcribes in about 2–3 minutes. On Windows, automatic device selection uses a working CUDA runtime or falls back to the CPU.
   and the final transcript is ready a moment after the recording stops.
 - 🟡 Three modes: **Off**, **Ask** (starts recording and asks "Keep it?"), and **Auto**. You
   can also set a different mode per app.
@@ -559,6 +559,9 @@ Windows, delete the folders listed in the table above.
 | Transcription is too slow | Use `model = "small"` in settings, or lower `workers`. |
 
 ## Windows
+
+The Windows CPU install works without NVIDIA's optional runtime. With automatic device
+selection, an incomplete CUDA 12/cuDNN 9 installation falls back to CPU transcription.
 
 The code includes Windows backends: WASAPI loopback capture (PyAudioWPatch), audio session
 detection (pycaw), a tray icon (pystray), and autostart through the registry. They are

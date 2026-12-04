@@ -140,6 +140,7 @@ class Transcriber:
         # MlxWhisper running on the GPU (see gpu.py). The small language-ID model stays on the
         # CPU, so CPU workers and the GPU run at the same time.
         self.gpu = use_gpu(cfg)
+        self._device, self._compute = cfg.device, cfg.compute_type
         self._model = None
         self._lid_model = None
         self._pool: ThreadPoolExecutor | None = None
@@ -198,21 +199,25 @@ class Transcriber:
             raise
         return Path(path), remedy
 
-    def _load(self, name: str):
-        from faster_whisper import WhisperModel
-
-        t0 = time.monotonic()
+    def _checked_model_dir(self, name: str) -> tuple[Path, str]:
         path, remedy = self._model_dir(name)
         # Without tokenizer.json faster-whisper fetches a tokenizer from Hugging Face (even
         # with local_files_only), so treat such a folder as corrupt instead.
         if not (path / "tokenizer.json").is_file():
             raise RuntimeError(f"model {name}: tokenizer.json missing in {path}; {remedy}")
+        return path, remedy
+
+    def _load(self, name: str):
+        from faster_whisper import WhisperModel
+
+        t0 = time.monotonic()
+        path, remedy = self._checked_model_dir(name)
         try:
             # A local folder: WhisperModel loads it without any network access.
             model = WhisperModel(
                 str(path),
-                device=self.cfg.device,
-                compute_type=self.cfg.compute_type,
+                device=self._device,
+                compute_type=self._compute,
                 num_workers=self.num_workers,
                 cpu_threads=self.cpu_threads,
             )
@@ -224,8 +229,8 @@ class Transcriber:
         log.info(
             "loaded whisper model %s (%s, %s, workers=%d, threads=%d) in %.1fs",
             name,
-            self.cfg.device,
-            self.cfg.compute_type,
+            getattr(getattr(model, "model", None), "device", self._device),
+            getattr(getattr(model, "model", None), "compute_type", self._compute),
             self.num_workers,
             self.cpu_threads,
             elapsed,
@@ -235,6 +240,18 @@ class Transcriber:
     def _ensure_loaded(self):
         """Thread-safe lazy init of the model(s) and the worker pool."""
         if self._model is None:
+            if not self.gpu:
+                from ..windows_device import resolve
+
+                self._device, self._compute = resolve(
+                    self.cfg.device,
+                    self.cfg.compute_type,
+                    lambda: self._checked_model_dir(
+                        self.language_model
+                        if self.language_model and self._needs_detection()
+                        else self.cfg.model
+                    )[0],
+                )
             with self._init_lock:
                 if self._model is None:
                     lid_name = self.language_model
