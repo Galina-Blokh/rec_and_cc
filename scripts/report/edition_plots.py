@@ -1,4 +1,4 @@
-"""Six charts for the dated workshop edition, from GitHub counts and local calibration evidence."""
+"""Seven retrospective charts from the dated GitHub snapshot and Windows hardware evidence."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from math import isfinite, log1p
 
 REPO = "https://github.com/Galina-Blokh/rec_and_cc"
 TIMING = f"{REPO}/issues/5#issuecomment-7408016392"
+CUDA_BENCHMARK = f"{REPO}/issues/5#issuecomment-7418026859"
 WINDOW_DAYS = 14
 QA_TARGET = 0.25
 WAV_MARKERS = [(523, 1.3, 1.7), (784, 5.5, 6.0)]
@@ -215,6 +216,35 @@ def hardware():
     return "".join(plates)
 
 
+def whisper_timing():
+    rows = [("CPU", "int8_float32", "8.844", "1.4926"),
+            ("CUDA", "int8_float16", "0.5435", "0.0708")]
+    start, width = 100, 510
+    drawing = line(start, 32, start, 108) + line(start, 108, start + width, 108)
+    for seconds in range(0, 11, 2):
+        x = start + width * seconds / 10
+        drawing += line(x, 108, x, 113) + label(x, 130, seconds)
+    drawing += label(start + width / 2, 152, "Median time per timed run (seconds)")
+    for i, (device, _, seconds, _) in enumerate(rows):
+        y = 47 + 36 * i
+        length = width * float(seconds) / 10
+        drawing += label(start - 10, y + 4, device, "end")
+        drawing += rect(start, y - 9, length, 18, (LEAF, ALT)[i], f"{device}: {seconds} s")
+        drawing += label(start + length + 7, y + 4, f"{seconds} s", "start")
+    caption = (
+        "Reported 4 December 2026 at 16:50 UTC, after the GitHub snapshot. On commit b98d606, "
+        "six English, Russian and Hebrew clips each ran six times per device on one AC-powered "
+        "RTX 5070 Ti laptop. Each pair used the same clip and repetition, alternating which device ran first. "
+        "The bars show the median of 36 times per device. The median paired speedup was 15.91× "
+        "(CPU time divided by CUDA time within each pair). Both used large-v3-turbo and four workers. "
+        "Requested int8 resolved to the compute types in the table. Times exclude model loading, "
+        "warmup and language detection. Real-time factor is processing time divided by clip duration."
+    )
+    return card("whisper-time", "Time to transcribe one clip on CPU and CUDA", caption, drawing,
+                ["Device", "Compute type", "Median time (s)", "Median real-time factor"],
+                rows, CUDA_BENCHMARK, height=164)
+
+
 def ages(issues, end):
     buckets = [0, 0, 0, 0]
     excluded = 0
@@ -253,8 +283,9 @@ def render_gallery(data: dict) -> str:
     counts = {wf: sum(n for (name, _, _), n in terminal.items() if name == wf) for wf in WORKFLOWS}
     return (
         '<div class="edition-gallery" id="project-plots"><h3>Project plots</h3>'
-        f'<p>GitHub through {end:%d %B %Y, %H:%M:%S} UTC. Hardware observations come from one Windows 11 laptop.</p>'
-        f'<div class="edition-plot-grid">{activity}{size_plot}{outcomes}{hardware()}{ages(data["issues"], end)}</div>'
+        f'<p>GitHub through {end:%d %B %Y, %H:%M:%S} UTC. Hardware observations come from one Windows 11 laptop. '
+        'The Whisper benchmark was reported separately at 16:50 UTC on 4 December.</p>'
+        f'<div class="edition-plot-grid">{activity}{size_plot}{outcomes}{hardware()}{ages(data["issues"], end)}{whisper_timing()}</div>'
         '<div class="edition-findings" id="plot-findings"><h3>What the plots reveal</h3>'
         f'<p>The 14-day window recorded {opened} PR openings and {merged} merges. The terminal runs comprised {counts["CI"]} CI and {counts["Cursor review"]} Cursor review runs. Across those runs, {green} succeeded and {red} failed.</p>'
         f'<p>{escape(size_finding)}</p>'

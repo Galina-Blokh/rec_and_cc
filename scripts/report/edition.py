@@ -137,6 +137,14 @@ def retrospective(ledger_sha: str) -> str:
         f'<a href="{GITHUB}/issues/5#issuecomment-7409521836">Shortcut test on d1d54c3</a> · '
         f'<a href="{GITHUB}/pull/221">Shortcut change</a></p>'
         "<h3>Where verification fell short</h3>"
+        "<p>Whisper loaded on the laptop’s GPU, but its first encoder pass failed because cuBLAS was missing. "
+        "We changed automatic device selection to test inference before choosing CUDA. Installing the verified "
+        "library on the test laptop then let us measure what the GPU saved. The 4 December benchmark on "
+        "b98d606, reported at 16:50 UTC, measured median times of 8.844 s on CPU and 0.5435 s on CUDA. "
+        "Later, the packaged app produced all three transcript formats on both devices. "
+        '<a href="#plot-whisper-time">Paired timing experiment</a> · '
+        f'<a href="{GITHUB}/pull/219">Device selection fix</a> · '
+        f'<a href="{GITHUB}/issues/210#issuecomment-7421361952">Packaged application check</a></p>'
         "<p>The November record includes one merge while its last CI run was failing. On Windows, "
         "the harder question was whether both tracks kept the same time. In a short finished "
         f"recording, the loopback markers started {first_wav:.1f} and {last_wav:.1f} s later "
@@ -198,8 +206,8 @@ def build(archive: bytes, raw: bytes, metadata: bytes) -> str:
     dashboard = (
         f'<div class="edition-dashboard">{retrospective(release["ledger_sha"])}'
         "<h2>Project evidence</h2>"
-        f'<p class="lede">The GitHub collection began on {date}. The two charted acoustic experiments use '
-        "synthetic tones played on one Windows 11 laptop.</p>"
+        f'<p class="lede">The GitHub collection began on {date}. Two acoustic experiments used synthetic '
+        "tones. A later CPU and GPU comparison used six speech clips on the same Windows 11 laptop.</p>"
         f'<div class="kpis">{cards}</div>{render_gallery(data)}'
         "</div>"
     )
