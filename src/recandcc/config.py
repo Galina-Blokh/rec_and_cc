@@ -27,6 +27,7 @@ APP_NAME = "RecAndCC"
 CONFIG_DIR = Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 LOG_DIR = Path(platformdirs.user_log_dir(APP_NAME, appauthor=False))
+WORKER_CACHE_DIR = Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "worker-claims"
 DEFAULT_OUTPUT_DIR = Path(platformdirs.user_documents_dir()) / "Transcribes"
 
 log = logging.getLogger("recandcc.config")

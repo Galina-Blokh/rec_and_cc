@@ -18,6 +18,8 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
+from . import worker_claims as worker_claims
+
 # All captured audio is normalised to this format before it leaves a capture backend:
 # float32, mono, 16 kHz (what Whisper expects).
 SAMPLE_RATE = 16_000

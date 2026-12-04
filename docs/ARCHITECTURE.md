@@ -33,6 +33,7 @@ across platforms.
 | Module | Responsibility |
 |---|---|
 | `models.py` | Shared types: `Mode`, `Track`, `TriggerKind`, `AudioProcess`, `Segment`, `SessionInfo`, `SAMPLE_RATE` |
+| `worker_claims.py` | Local worker ownership and directory transition locks, exposed through `models.py` |
 | `config.py` | Dataclass config ⇄ TOML, defaults and app lists, platform paths |
 | `detect/` | `ActivityMonitor`: which processes are doing audio input/output right now. `mac.py` (Core Audio process objects via helper), `win.py` (pycaw sessions + registry mic-in-use). `room.py`: opt-in room listening (mic + Silero VAD → "room speech active") |
 | `capture/` | `AudioSource`: produces float32 mono 16 kHz frames. `mic.py` (sounddevice), `system_mac.py` (process tap via helper), `system_win.py` (endpoint loopback), `system_win_app.py` (process-tree loopback) |
@@ -52,7 +53,7 @@ across platforms.
 | `permissions.py` | Query, request and open settings for mic and system-audio permissions |
 | `native.py` | Locates the native helper binary (`rcc-audiotap`) |
 | `settings_window.py` | Native Settings on Windows or a macOS helper. Each receives a settings snapshot. The controller validates the changed values and saves them under the configuration lock. |
-| `retention.py` | Audio retention: deletes the WAV files of fully transcribed sessions (`audio_retention_days`); transcripts are kept. A session whose slow diarization still needs its WAVs (a fresh `.labels-pending` marker, written by the transcriber until the late relabel ends) keeps them |
+| `retention.py` | Audio retention: deletes the WAV files of fully transcribed sessions (`audio_retention_days`); transcripts are kept. A session whose slow diarization still needs its WAVs (a fresh individual or legacy `.labels-pending` marker, written by the transcriber until the late relabel ends) keeps them |
 | `ui/` | `common.Controller` (platform-independent glue) + `present.py` (pure presenter logic: menu titles and check marks, notice texts, the ask dialog script and its answers, toast placement) + `mac.py` (rumps) / `tray.py` (pystray) / `toast_mac.py`, thin shells that only apply it |
 | `ui/notes.py` | Meeting notes (pure logic, no UI imports): scan session folders newest first, row texts, `summary.md` excerpt, rename (`title` in `session.json`), delete to the Trash (Foundation / `SHFileOperationW`) or via `discard_session`, the macOS dialog scripts; the Windows window is `TkNotes` in `tray.py` |
 | `ui/captions*.py` | Live captions window: `captions.py` (pure logic: ordering, trimming, header, panel frame, speaker colours) + `captions_mac.py` (floating non-activating NSPanel); Windows uses a Tk window in `tray.py` |
@@ -78,7 +79,7 @@ across platforms.
 | `__main__.py` | `python -m recandcc` entry point |
 | `native/macos/AudioTap` | SwiftPM package: `rcc-audiotap` helper + `RecAndCC` app launcher |
 
-Meeting lists sort each day by recorded start time. An open Notes row identifies its meeting by session ID, so a subsequent folder rename still opens the same meeting. Recent transcript and speaker actions also resolve a moved recording. Local logs redact topics in dated folder names, including paths in exception tracebacks. When `summary.rename_folder` is enabled, the summary worker takes the transcript naming lock and then the metadata lock for one exclusive same-day rename. The stored ID identifies the original folder. During a transcript rewrite, Windows holds the meeting directory open and macOS shares a lock on the day directory. A live marker of any age prevents moving the folder. Retry waits occur after releasing both locks.
+Meeting lists sort each day by recorded start time. An open Notes row identifies its meeting by session ID, so a subsequent folder rename still opens the same meeting. Recent transcript and speaker actions also resolve a moved recording. Local logs redact topics in dated folder names, including paths in exception tracebacks. When `summary.rename_folder` is enabled, the summary worker takes the transcript naming lock and then the metadata lock for one exclusive same-day rename. The stored ID identifies the original folder. During a transcript rewrite, Windows holds the meeting directory open and macOS shares a lock on the day directory. Folder moves acquire a short cross-process filesystem lock after the naming and metadata locks. Each current worker can advertise a random individual claim in the meeting folder and hold its matching private cache file locked. An unlocked, verified local receipt proves the work ended. A missing or unreadable receipt, a foreign claim, or a legacy marker keeps the folder in place. Neither the claim nor its receipt stores meeting text. Retry waits occur after releasing both locks.
 
 ## Concurrency model
 
