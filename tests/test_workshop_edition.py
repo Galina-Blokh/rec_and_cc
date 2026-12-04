@@ -64,6 +64,7 @@ def test_edition_cli_keeps_history_and_renders_current_utc_data(tmp_path):
     order = (
         "edition-cover",
         'id="tldr"',
+        'id="retrospective"',
         'id="project-plots"',
         'id="plot-findings"',
         "Previous report",
@@ -77,6 +78,23 @@ def test_edition_cli_keeps_history_and_renders_current_utc_data(tmp_path):
     assert "CI and review runs (2)" in current["allci"]
     assert all("26 October 2026, 14:00:00 UTC" in current[key] for key in edition.APPENDICES)
     assert "issues/5#issuecomment-7409521836" in current["tldr"]
+    title = "RecAndCC Project Retrospective"
+    assert f"<title>{title}</title>" in page.decode()
+    assert f'<div class="brand">{title}</div>' in page.decode()
+    assert f"<h1>{title}</h1>" in page.decode()
+    for phrase in ("152", "29 min", "328 lines"):
+        assert phrase in past["tldr"] and phrase in current["tldr"].split("Project evidence")[0]
+    assert "0003-two-tracks-me-others-echo-dedupe.md" in current["tldr"]
+    overview = current["tldr"].split("<h2>Project evidence</h2>")[0]
+    for phrase in (
+        "0.4 and 0.5 s",
+        "+0.303 s",
+        "0.25 s QA criterion",
+        "two streams before file writing",
+    ):
+        assert phrase in overview
+    assert "signing out" in overview and "real remote caller" in overview
+    assert "#windows-11-hardware" in overview and "#plot-markers" in overview
     assert "no matching saved sessions" in current["dq"] and "$0" not in current["dq"]
     with pytest.raises(ValueError, match="section order"):
         edition.sections(page.decode().replace('id="allprs"', 'id="wrong"'))
