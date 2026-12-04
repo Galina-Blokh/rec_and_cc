@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,31 @@ import pytest
 from test_offline_e2e import net as net
 
 from recandcc import windows_device as win
+
+
+def test_probe_child_holds_setup_guard_during_native_work(windows, monkeypatch):
+    from recandcc import windows_setup
+
+    events = []
+
+    @contextmanager
+    def guard():
+        events.append("enter")
+        try:
+            yield
+        finally:
+            events.append("leave")
+
+    def exercise(*_):
+        assert events == ["enter"]
+        events.append("inference")
+        raise RuntimeError("native work stopped")
+
+    monkeypatch.setattr(windows_setup, "runtime_guard", guard)
+    monkeypatch.setattr(win, "_exercise_cuda", exercise)
+    with pytest.raises(RuntimeError, match="native work stopped"):
+        win._probe_child("model", "int8", None)
+    assert events == ["enter", "inference", "leave"]
 
 
 @pytest.fixture
