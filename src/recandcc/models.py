@@ -6,11 +6,13 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import threading
 import time
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -165,6 +167,53 @@ class SessionInfo:
                     if attempt + 1 < _REPLACE_TRIES:
                         time.sleep(_REPLACE_WAIT_S)
             self._write(data)
+
+    @classmethod
+    def topic_siblings(cls, day: Path, minute: str) -> Iterator[tuple[Path, str | None]]:
+        """Yield (folder, original session id) for real topic-named folders in this minute.
+        An unreadable candidate has an unknown id, so callers cannot assume it was deleted."""
+        prefix = f"{day.name}_{minute}_"
+        if day.is_symlink() or day.is_junction():
+            raise OSError("linked day folder")
+        for folder in day.iterdir():
+            if not folder.name.startswith(prefix) or folder.is_symlink() or folder.is_junction():
+                continue
+            meta = folder / cls.FILENAME
+            if meta.is_symlink() or meta.is_junction():
+                continue
+            try:
+                session_id = json.loads(meta.read_text(encoding="utf-8"))["id"]
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, KeyError, TypeError, ValueError):
+                session_id = None
+            yield folder, session_id if isinstance(session_id, str) else None
+
+    @classmethod
+    def locate(cls, directory: Path, session_id: str | None = None) -> Path:
+        """Resolve a stale recording folder within its original day, or raise on uncertainty.
+        With an explicit id (a saved meeting row), a replacement folder is never accepted."""
+        d = Path(directory)
+        if session_id is None and d.is_dir():
+            return d  # explicit existing paths retain their normal CLI semantics
+        if d.is_symlink() or d.is_junction() or d.parent.is_symlink() or d.parent.is_junction():
+            raise OSError("linked session folder")
+        if d.is_dir() and cls.load(d).id == session_id:
+            return d
+        key = session_id or f"{d.parent.name}_{d.name}"
+        match = re.fullmatch(r"(\d{4}-\d{2}-\d{2})_(\d{4})\d{2}_.+", key)
+        if match and match[1] == d.parent.name:
+            found = []
+            for folder, ident in cls.topic_siblings(d.parent, match[2]):
+                if ident is None:
+                    raise OSError("unreadable session identity")
+                if ident == key:
+                    found.append(folder)
+            if len(found) == 1:
+                return found[0]
+            if found:
+                raise ValueError("ambiguous session identity")
+        raise FileNotFoundError("meeting folder is missing")
 
     @classmethod
     def set_title(cls, directory: Path, title: str) -> None:

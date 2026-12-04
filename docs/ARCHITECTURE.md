@@ -59,7 +59,7 @@ across platforms.
 | `ui/bidi.py` | Pure visual reordering of right-to-left (Hebrew) text for Tk widgets on Windows; long lines are wrapped in logical order first, then each piece reordered |
 | `autostart.py` | LaunchAgent (macOS) / HKCU Run key (Windows) |
 | `logging_setup.py`, `metrics.py` | Log file + crash reporting (`sys`/`threading.excepthook` → log with traceback, thread crash → `notice` toast at most once per thread name per minute; `faulthandler` → `<log dir>/faults.log`); per-session pipeline metrics in `session.json` `metrics` + one INFO summary line |
-| `transcribe/voices.py` | Opt-in voice profiles (`speaker_names`): speaker names remembered across sessions, kept in the owner-only voices store |
+| `transcribe/voices.py` | Opt-in voice profiles (`speaker_names`): speaker names remembered across sessions, kept in the owner-only voices store. Per-meeting data follows the stable ID in `session.json` when its folder has a date, time and topic name |
 | `transcribe/callnames.py` | Assigns participant names from the call app to `Speaker N` labels, only when nothing is left to guess |
 | `transcribe/intro_hints.py` | Read-only self-introduction hints for `recandcc speakers` and conservative automatic rename plans |
 | `transcribe/address_names.py` | Conservative rename plan from names the others address a speaker by (vote counting, no I/O, nothing logged) |

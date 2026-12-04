@@ -157,13 +157,14 @@ def apply(directory: Path, since: int | None = None) -> bool:
     session recorded, else now); nothing is renamed or stored if all voices were deleted
     since. Runs under ``voices.NAMING_LOCK``, so it never interleaves with a naming, a
     finalize or this process's "forget all"; the caller must not hold it."""
-    session = SessionInfo.load(directory)
-    if since is None:
-        since = session.voices_generation
-    if since is None:
-        since = voices.forget_generation()
     with voices.NAMING_LOCK:
-        return _apply(Path(directory), session, since)
+        directory = SessionInfo.locate(directory)
+        session = SessionInfo.load(directory)
+        if since is None:
+            since = session.voices_generation
+        if since is None:
+            since = voices.forget_generation()
+        return _apply(directory, session, since)
 
 
 def _apply(directory: Path, session: SessionInfo, since: int) -> bool:
