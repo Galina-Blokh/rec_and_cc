@@ -7,11 +7,11 @@ Record prompts: a tray notification plus a small always-on-top tkinter window wi
 Record / Always / Ignore buttons (own Tk root on its own thread, auto-closes after
 ``ask_timeout_s``), and the "Record now" menu item while a prompt is pending.
 Live captions: ``TkCaptions``, a topmost tkinter window on its own Tk thread, fed through a
-queue from the ``live_start`` / ``live`` / ``live_end`` events (UNTESTED as well).
+queue from the ``live_start`` / ``live`` / ``live_end`` events (Windows hardware coverage is tracked in #5).
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
 Transcript search: ``TkSearch``, a small window on its own Tk thread (query entry, results
 list); the search runs on a Controller worker and its hits arrive as a ``search`` event,
-which the poll thread forwards to the window's queue (UNTESTED on Windows as well).
+which the poll thread forwards to the window's queue (UNTESTED on Windows).
 Export and "Delete audio after" use the same Controller calls as the macOS menu
 (``export_async`` on a worker, its result a ``notice``; ``set_retention``).
 Global shortcut (default Ctrl+Shift+R): ``hotkey.WinHotkeyListener``, owned by the Controller;
@@ -784,7 +784,7 @@ class TrayApp:
             return items
 
         return pystray.Menu(
-            Item(lambda _i: self.ctrl.status_line(), None, enabled=False),
+            Item(lambda _i: self.ctrl.status_line(st), None, enabled=False),
             pystray.Menu.SEPARATOR,
             Item(
                 "Record now",

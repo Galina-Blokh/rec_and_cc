@@ -3,7 +3,7 @@ events reaching the Tk search window, and that window's submit/open hooks; the e
 "Delete audio after" items. pystray and Pillow are stubbed; the Tk widgets themselves are
 checked by hand on Windows.
 
-Stories: US-03, US-11, US-15, US-20, US-25, US-28.
+Stories: US-03, US-11, US-15, US-18, US-19, US-20, US-25, US-28.
 """
 
 from __future__ import annotations
@@ -76,7 +76,7 @@ def _app(tray):
     return app
 
 
-def test_record_now_and_live_transcript_follow_state_after_menu_creation(tray):
+def test_open_popup_keeps_its_snapshot_and_rebuild_follows_state(tray):
     app = _app(tray)
     state = EngineState(tray.RECORDING, Mode.AUTO)
     app.ctrl.engine = types.SimpleNamespace(state=state)
@@ -266,7 +266,7 @@ def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     submenu = {i[0]: i[1] for i in app._menu() if i and isinstance(i[0], str)}
 
     def rows():
-        (build,) = submenu["Delete audio after"]  # a callable menu, rebuilt on each update
+        (build,) = submenu["Delete audio after"]  # a callable menu, rebuilt on each open
         return {i[0]: i for i in build()}
 
     def checked():

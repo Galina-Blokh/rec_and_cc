@@ -6,7 +6,8 @@ Threading model
   command arrives). ``tick()`` is the *only* place that calls ``recorder.start/stop`` and
   ``queue.submit``, so recorder operations are naturally serialised.
 * UI threads call ``start_manual()``, ``record_from_menu()``, ``stop()``, ``respond()`` and
-  ``set_mode()``: these enqueue a command under ``self._lock`` and wake the thread.
+  ``set_mode()``: these enqueue a command or update small state under ``self._lock`` and wake
+  the thread.
 * One lock (``self._lock``) guards all state. Nothing blocking (monitor snapshot, recorder
   start/stop, config save, callbacks) runs while it is held.
 * ``on_session_start(session)`` / ``on_session_end(session | None, kept)`` (used for live
