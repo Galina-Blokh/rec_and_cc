@@ -65,6 +65,7 @@ class AudioProcess:
     name: str  # human readable name ("zoom.us")
     input_active: bool  # process is capturing from a microphone
     output_active: bool  # process is playing audio
+    creation_time: float | None = None  # observed Windows process identity (seconds since epoch)
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class AppTarget:
 
     match: tuple[str, ...] = ()
     pids: tuple[int, ...] = ()
+    pid_births: tuple[tuple[int, float], ...] = ()
 
 
 @dataclass

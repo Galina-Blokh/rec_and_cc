@@ -17,8 +17,8 @@ import pytest
 from recandcc.config import Config, DetectionConfig
 from recandcc.detect import win
 from recandcc.detect.win import WinActivityMonitor
-from recandcc.engine import Engine
-from recandcc.models import AudioProcess
+from recandcc.engine import AppActivity, Engine
+from recandcc.models import AppTarget, AudioProcess, TriggerKind
 
 OWN_EXE = r"C:\Python312\python.exe"
 
@@ -161,6 +161,30 @@ def test_active_output_sessions_become_processes(fakes, mon):
     procs = by_name(mon.snapshot())
     assert set(procs) == {"zoom.exe", "chrome.exe"}
     assert procs["zoom.exe"] == AudioProcess(101, "zoom.exe", "Zoom.exe", False, True)
+
+
+def test_observed_session_keeps_birth_when_input_joins(fakes, mon, monkeypatch):
+    source = proc("Zoom.exe", 101)
+    source.create_time = lambda: 12.5
+    fakes.sessions = [FakeSession(source)]
+    monkeypatch.setattr(mon, "_mic_users", lambda: [("zoom.exe", r"C:\App\Zoom.exe")])
+    monkeypatch.setattr(mon, "_mic_owner", lambda *_: 101)
+    observed = by_name(mon.snapshot())["zoom.exe"]
+    assert observed.input_active and observed.output_active and observed.creation_time == 12.5
+
+
+def test_consent_birth_needs_same_verified_executable(monkeypatch):
+    app = types.SimpleNamespace(exe=lambda: r"C:\App\Zoom.exe", create_time=lambda: 7.0)
+    monkeypatch.setitem(sys.modules, "psutil", types.SimpleNamespace(Process=lambda _: app))
+    assert win._mic_birth(77, r"c:\app\ZOOM.EXE") == 7.0
+    assert win._mic_birth(77, r"C:\Other\Zoom.exe") is None
+    assert win._mic_birth(77, "MSTeams_8wekyb3d8bbwe") is None
+
+
+def test_birth_evidence_survives_engine_grouping():
+    p = AudioProcess(20, "browser.exe", "Browser", False, True, 11.0)
+    observed = AppActivity("browser", "Browser", TriggerKind.MEDIA, [p, p]).target()
+    assert observed == AppTarget(("browser",), (20,), ((20, 11.0),))
 
 
 def test_pycaw_failure_still_reports_mic(fakes, mon, caplog):

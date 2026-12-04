@@ -18,6 +18,9 @@ class AudioSource(ABC):
     name: str = "source"
     # What a system-audio source records: "all" (everything) or "app" (one app's processes).
     scope: str = "all"
+    # This source confirms an isolated scope asynchronously. The recorder preserves
+    # its startup frames, opens the mic, then resolves or replaces the source.
+    needs_scope_confirmation = False
     # Optional common monotonic origin, assigned before starting aligned Windows sources.
     supplies_capture_clock = False
     timeline_origin: float | None = None

@@ -9,6 +9,7 @@ import stat
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -204,6 +205,7 @@ def test_save_settings_creates_missing_sections(tmp_path):
     assert cfg.transcription.keep_audio is False and cfg.detection.mode == Mode.OFF
 
 
+@mac_only
 def test_missing_helper_falls_back(tmp_path, monkeypatch):
     ctrl, _ = make_ctrl(tmp_path, monkeypatch)
     monkeypatch.setenv("RCC_AUDIOTAP", str(tmp_path / "nope"))
@@ -248,9 +250,73 @@ def test_window_never_blocks_the_caller(tmp_path, monkeypatch):
 
 
 def test_other_platforms_are_unavailable(monkeypatch):
-    monkeypatch.setattr(settings_window.sys, "platform", "win32")
+    monkeypatch.setattr(settings_window, "sys", types.SimpleNamespace(platform="linux"))
     with pytest.raises(settings_window.SettingsUnavailable):
         settings_window.run_settings(Config())
+
+
+def test_windows_single_window_quit_and_editor_fallback(tmp_path, monkeypatch, caplog):
+    opened, raised, closed = threading.Event(), threading.Event(), threading.Event()
+
+    class Dialog:
+        def __init__(self, _shown):
+            pass
+
+        def show(self, timeout):
+            assert timeout == 900
+            opened.set()
+            assert closed.wait(3)
+
+        def raise_window(self):
+            raised.set()
+
+        def cancel(self):
+            closed.set()
+
+    ctrl, path = make_ctrl(tmp_path, monkeypatch)
+    before = path.read_bytes()
+    monkeypatch.setattr(settings_window, "sys", types.SimpleNamespace(platform="win32"))
+    fake = types.SimpleNamespace(SettingsDialog=Dialog)
+    monkeypatch.setitem(sys.modules, "recandcc.ui.settings_win", fake)
+    ctrl.open_settings_async()
+    assert opened.wait(3)
+    ctrl.open_settings_async()
+    assert raised.is_set()
+    ctrl.close_settings_and_wait()
+    assert closed.is_set() and not ctrl._settings_lock.locked()
+    assert path.read_bytes() == before
+    assert settings_window.run_settings(ctrl.cfg) is None  # Quit raced with another click
+    settings_window._closing.clear()
+
+    def unavailable(*_args):
+        raise OSError("private path")
+
+    monkeypatch.setattr(Dialog, "show", unavailable)
+    caplog.set_level("INFO", logger="recandcc.ui.common")
+    ctrl.open_settings_async()
+    assert next_event(ctrl, {"settings_fallback", "notice"}) == ("settings_fallback",)
+    assert "OSError" in caplog.text and "private path" not in caplog.text
+
+
+def test_windows_save_preserves_concurrent_edits(tmp_path, monkeypatch):
+    ctrl, path = make_ctrl(tmp_path, monkeypatch)
+    original = settings_window.snapshot(ctrl.cfg)
+    monkeypatch.setattr(settings_window, "sys", types.SimpleNamespace(platform="win32"))
+
+    def edit(shown, _timeout):
+        assert shown == original
+        path.write_text(path.read_text() + "\n[transcription]\nlive = false\n")
+        return {**shown, "mode": "off", "keep_audio": False, "languages": shown["languages"][::-1]}
+
+    monkeypatch.setattr(settings_window, "_run_windows", edit)
+    ctrl.open_settings_async()
+    assert next_event(ctrl, {"settings_saved", "notice"}) == (
+        "settings_saved",
+        {"mode": Mode.OFF, "keep_audio": False},
+    )
+    assert "unknown = 1" in path.read_text()
+    assert not load_config(path).transcription.live
+    assert ctrl.cfg.detection.mode == Mode.OFF
 
 
 def test_snapshot_has_no_content(tmp_path):
@@ -350,13 +416,10 @@ def test_hand_edited_model_shows_in_the_window_but_is_not_loaded(tmp_path, monke
     assert settings_window.snapshot(ctrl.cfg)["model"] == "large-v3-turbo"
 
 
-@mac_only
 def test_hand_edit_made_before_saving_is_still_reloaded(tmp_path, monkeypatch):
     ctrl, path = make_ctrl(tmp_path, monkeypatch)
     ctrl._config_mtime = -1.0  # the file changed on disk since the last reload
-    fake_helper(
-        tmp_path, monkeypatch, reply({"settings": "saved", "values": {"keep_audio": False}})
-    )
+    monkeypatch.setattr(common, "run_settings", lambda _cfg: {"keep_audio": False})
     ctrl.open_settings_async()
     assert next_event(ctrl, {"settings_saved", "notice"})[0] == "settings_saved"
     assert ctrl._config_mtime == -1.0
@@ -388,7 +451,6 @@ def test_only_changed_values_are_applied(tmp_path, monkeypatch):
     assert settings_window.run_settings(ctrl.cfg) == {"keep_audio": False}
 
 
-@mac_only
 def test_mode_change_keeps_unknown_keys(tmp_path, monkeypatch):
     ctrl, path = make_ctrl(tmp_path, monkeypatch)
     ctrl.engine.set_mode(Mode.OFF)  # the engine's own save
@@ -464,7 +526,6 @@ def test_quit_before_the_window_starts_never_spawns_the_helper(tmp_path, monkeyp
     assert spawned == []  # quit came first: the stub helper was never even started
 
 
-@mac_only
 def test_failed_write_rolls_back_and_keeps_the_mode(tmp_path, monkeypatch):
     ctrl, path = make_ctrl(tmp_path, monkeypatch)
 
@@ -472,7 +533,7 @@ def test_failed_write_rolls_back_and_keeps_the_mode(tmp_path, monkeypatch):
         raise PermissionError("locked")
 
     monkeypatch.setattr(common, "save_settings", boom)
-    fake_helper(tmp_path, monkeypatch, reply({"settings": "saved", "values": good(tmp_path)}))
+    monkeypatch.setattr(common, "run_settings", lambda _cfg: good(tmp_path))
     ctrl.open_settings_async()
     ev = next_event(ctrl, {"settings_saved", "settings_fallback", "notice"})
     assert ev[0] == "notice"

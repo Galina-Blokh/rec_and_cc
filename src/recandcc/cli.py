@@ -358,7 +358,8 @@ def cmd_autostart(args) -> int:
                 save_keys(CONFIG_PATH, {"autostart": previous})  # None removes the key again
             except Exception:  # noqa: BLE001 - reported below
                 note = "; config.toml may now disagree with the login item"
-            print(f"Can't change launch at login: {type(e).__name__}{note}", file=sys.stderr)
+            reason = str(e) if isinstance(e, autostart.LoginEntryConflict) else type(e).__name__
+            print(f"Can't change launch at login: {reason}{note}", file=sys.stderr)
             return 1
     print(f"Launch at login: {autostart.describe()}")
     return 0

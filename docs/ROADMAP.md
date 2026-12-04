@@ -52,9 +52,12 @@ acceptance criteria.
       The baseline two-track recording missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). On a combined candidate of the startup and resume fixes,
       the system tone led the microphone by 100 ms at two markers ten minutes apart (20 ms bins). A short check on
       the final capture source measured leads of 80 and 100 ms. See [the Windows 11 measurements,
-      proposed fixes and open checks](EVALUATION.md#windows-11-hardware), including endpoint switching, a fresh login and an external call. The owner can prioritize
+      proposed fixes and open checks](EVALUATION.md#windows-11-hardware), including endpoint switching, a fresh login and an external call.
+      [Settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206) uses a native Windows dialog.
+      On Windows 11 at 200% scaling, UI Automation read the names and roles of all 14 controls.
+      Tab, Shift+Tab, Space, Enter and Escape worked. A human screen-reader session, switching
+      high contrast and moving between monitors with different scaling are still unverified. The owner can prioritize
       [per-app capture](https://github.com/Galina-Blokh/rec_and_cc/issues/209),
-      [native settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206),
       [installer packaging](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
       [code signing](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),

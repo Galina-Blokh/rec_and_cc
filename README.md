@@ -193,13 +193,18 @@ These menu items are available on macOS and Windows unless marked *macOS only*. 
   the transcribed audio already older than that ("1 day" deletes transcribed audio more than
   a day old). Any number of days can be set as `audio_retention_days` in the settings.
   Session folders that are links (symlinks, junctions) to somewhere else are skipped (logged once per folder).
-- **Settings…** (*macOS only*; needs the rebuilt helper, `./native/macos/build.sh`): a window for mode,
+- **Settings…** opens a native Windows or macOS window for mode,
   transcripts folder, languages, keep audio, live transcription, the live captions window,
   speaker names and the Whisper model (only the pinned models listed in
   [CONFIGURATION.md](docs/CONFIGURATION.md)). Saved values apply at once, live transcription
   from the next session, and a model change after the app restarts (a model not on disk yet
-  is downloaded once then). Without it, the app opens `config.toml` instead.
-- **Edit config.toml** (**Edit settings** in the Windows tray): opens `config.toml` (changes
+  is downloaded once then). On Windows, Browse selects an existing folder. Type a full path
+  to create a new private transcripts folder when you save. The shortcut is read-only.
+  If the selected Windows text size makes the dialog too large for the monitor, Settings
+  reduces its own font size until the controls fit.
+  If the window is unavailable, the app opens `config.toml`. On macOS the window requires
+  the settings helper built with `./native/macos/build.sh`.
+- **Edit config.toml** opens `config.toml` (changes
   to detection settings, `hotkey` and `languages` apply live).
 - **Reveal logs**: shows the log folder in Finder / Explorer.
 - **Quit RecAndCC** (**Quit** in the Windows tray)
@@ -600,6 +605,10 @@ uv run recandcc run          # starts the tray application
 Windows needs no system-audio permission. The microphone is controlled in
 *Settings → Privacy → Microphone*, and the tray menu has a shortcut for it. See the [native menu results](docs/EVALUATION.md#windows-11-hardware)
 for tested actions and the Run-key check.
+
+**Settings…** in the tray opens a native Windows dialog. On Windows 11 at 200% scaling,
+Windows UI Automation identified all 14 interactive controls. Live captions and the Ask
+prompt remained responsive while Settings was open. [Windows settings checks](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7419606283)
 
 ## Documentation
 

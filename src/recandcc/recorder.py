@@ -357,7 +357,8 @@ def should_record_mic(policy: str, kind: TriggerKind) -> bool:
     return kind in (TriggerKind.CALL, TriggerKind.MANUAL, TriggerKind.ROOM)
 
 
-SCOPE_WAIT_S = 1.0  # how long a room upgrade waits for the helper to confirm a per-app tap
+SCOPE_WAIT_S = 1.0  # engine-side wait for an initial or replacement source to confirm scope
+SCOPE_HOLD_S = SCOPE_WAIT_S + 2.0  # also allow time to open the microphone at startup
 
 
 def _stop_quietly(source: AudioSource | None) -> None:
@@ -403,10 +404,20 @@ class _TrackWriter:
         self.frames_received = 0  # updated on the capture thread; ahead of frames_written
         self.backlog_max = 0  # most samples ever waiting for the writer (disk falling behind)
         self._padding = 0  # leading zeros (mid-session join): not counted as backlog
+        self.startup_padding_frames = 0
         self.level_dbfs = -120.0
         self.peak = 0.0  # max |sample| over the session (0.0 => digital silence throughout)
         self.error: BaseException | None = None
         self.scope: str | None = None  # for the metrics, if not the source's ("all→app")
+        self._route_lock = threading.Lock()  # source overrides happen on the engine thread
+        self._accepting: AudioSource | None = source
+        self._held: list[np.ndarray] = []
+        self._held_frames = 0
+        self.pending_scope = (
+            getattr(source, "needs_scope_confirmation", False) and track == Track.OTHERS
+        )
+        self.start_failed = False
+        self.previous_source_counts: dict[str, int] = {}
         self._tap_lock = threading.Lock()  # frames_received + listeners + replay buffer
         self._listeners: tuple[FrameListener, ...] = recorder._listeners
         self._recent: deque[tuple[int, np.ndarray]] = deque()
@@ -416,6 +427,50 @@ class _TrackWriter:
         )
         self.thread = threading.Thread(target=self._run, name=f"writer-{track}", daemon=True)
         self.thread.start()
+
+    def deliver(self, source: AudioSource, frames: np.ndarray) -> None:
+        # Windows runs this on its converter worker after releasing the WASAPI buffer.
+        with self._route_lock:
+            if source is not self._accepting:
+                return
+            if not self.pending_scope:
+                self.on_frames(frames)
+            elif self._held_frames + frames.size <= SCOPE_HOLD_S * SAMPLE_RATE:
+                self._held.append(frames.copy())
+                self._held_frames += frames.size
+            else:
+                self._accepting = None  # bounded if opening the mic takes a long time
+                self._held.clear()
+                self.start_failed = True
+
+    def release_scope(self, confirmed: bool) -> bool:
+        with self._route_lock:
+            confirmed = confirmed and not self.start_failed
+            if confirmed:
+                self._padding = 1 << 62  # startup replay is not a disk stall
+                for block in self._held:
+                    self.on_frames(block)
+                self._padding = self.frames_received
+            else:
+                self._accepting = None  # late callbacks cannot write to the replacement
+            self.pending_scope = False
+            self._held.clear()
+            return confirmed
+
+    def replace_source(self, source: AudioSource) -> None:
+        with self._route_lock:
+            self.source = self._accepting = source
+
+    def source_counts(self) -> dict[str, int]:
+        counts = dict(self.previous_source_counts)
+        diagnose = getattr(self.source, "diagnostics", None)
+        if diagnose is not None:
+            try:
+                for key, value in diagnose().items():
+                    counts[key] = counts.get(key, 0) + value
+            except Exception:
+                log.warning("System source diagnostics unavailable")
+        return counts
 
     def on_frames(self, frames: np.ndarray) -> None:  # capture thread: keep it cheap
         frames = np.asarray(frames, dtype=np.float32).reshape(-1)
@@ -433,7 +488,8 @@ class _TrackWriter:
                 first_sample = self.source.timeline_start
                 if first_sample is not None:
                     lead = round((first_sample - self.source.timeline_origin) * SAMPLE_RATE)
-                    self._pad_locked(max(0, lead))
+                    self.startup_padding_frames = max(0, lead)
+                    self._pad_locked(self.startup_padding_frames)
             start = self.frames_received
             self.frames_received += block.size
             self._recent.append((start, block))
@@ -581,7 +637,7 @@ class Recorder:
         self._op_lock = threading.Lock()  # serialises start/stop
         self._lvl_lock = threading.Lock()  # guards _last_sound
         self._session: SessionInfo | None = None
-        self._scope_issue: str | None = None  # app a room upgrade couldn't tap alone
+        self._scope_issue: tuple[str, str] | None = None
         self._privacy_issue: str | None = None  # last start's not-private key (privacy_notice)
         self._writers: list[_TrackWriter] = []
         self._started_mono = 0.0
@@ -788,6 +844,13 @@ class Recorder:
                     if room_mic:  # replayed synchronously by start(): the others start padded
                         preroll = w._padding
 
+            for writer in list(writers):
+                if writer.pending_scope and not self._resolve_initial_scope(
+                    writer, app or "this app"
+                ):
+                    writers.remove(writer)
+                    session.tracks.pop(writer.track, None)
+
             if not writers:
                 shutil.rmtree(directory, ignore_errors=True)
                 raise RuntimeError("no audio source could be started")
@@ -826,7 +889,7 @@ class Recorder:
         try:
             src = factory()
             w = _TrackWriter(track, path, src, self)
-            if start_clock and getattr(src, "supplies_capture_clock", False):
+            if (start_clock or w.pending_scope) and getattr(src, "supplies_capture_clock", False):
                 # Native first-block stamps and the origin must use the same clock.
                 align_to = time.monotonic()
             src.timeline_origin = align_to
@@ -844,11 +907,18 @@ class Recorder:
         if preroll:
             w._padding = 1 << 62  # no backlog accounting while start() replays
         try:
-            src.start(w.on_frames)
+            if track == Track.OTHERS:
+                src.start(lambda frames: w.deliver(src, frames))
+            else:
+                src.start(w.on_frames)
             if preroll:
                 w._padding = w.frames_received  # counted once the writer is past the replay
         except Exception:
             log.exception("could not start %s source", track)
+            if w.pending_scope:
+                w.start_failed = True
+                session.tracks[track] = TRACK_FILES[track]
+                return w
             if w.finish():  # a writer still stuck has the file open (Windows can't unlink it)
                 try:
                     path.unlink(missing_ok=True)
@@ -857,6 +927,54 @@ class Recorder:
             return None
         session.tracks[track] = TRACK_FILES[track]
         return w
+
+    def _resolve_initial_scope(self, writer: _TrackWriter, name: str) -> bool:
+        source = writer.source
+        try:
+            confirmed = (
+                not writer.start_failed
+                and source.scope == "app"
+                and source.supplies_capture_clock
+                and source.confirmed_scope(SCOPE_WAIT_S) == "app"
+            )
+        except Exception:
+            log.warning("Windows process scope confirmation failed", exc_info=True)
+            confirmed = False
+        if writer.release_scope(confirmed):
+            return True
+
+        _stop_quietly(source)
+        replacement = None
+        try:
+            replacement = self.system_factory()
+            if replacement.scope != "all":
+                raise ValueError("Expected a system-wide replacement source")
+            replacement.timeline_origin = source.timeline_origin
+            writer.replace_source(replacement)
+            replacement.start(lambda frames: writer.deliver(replacement, frames))
+        except Exception:
+            log.warning("Could not start replacement system audio", exc_info=True)
+            writer.release_scope(False)
+            _stop_quietly(replacement)
+            if writer.finish():
+                try:
+                    writer.path.unlink(missing_ok=True)
+                except OSError:
+                    log.warning("Could not delete the unused Others track")
+            self._scope_issue = (
+                "System audio unavailable",
+                f"Could not record audio from {name} or the system output.",
+            )
+            return False
+        self._warn_all(name)
+        return True
+
+    def _warn_all(self, name: str) -> None:
+        self._scope_issue = (
+            "Recording all system audio",
+            f"Could not record only {name} in this session. "
+            "Everything the computer plays is recorded until it ends.",
+        )
 
     def _start_sampler(self, kind: TriggerKind, target: AppTarget | None) -> None:
         """Opt-in participant names; a thread of its own, never on the audio path."""
@@ -882,11 +1000,26 @@ class Recorder:
             session.trigger_app = app or session.trigger_app
             if (per_app := self._per_app(target)) is not None:
                 if daemons := self._daemons(per_app):
-                    per_app = AppTarget((*per_app.match, *daemons), per_app.pids)
+                    per_app = AppTarget(
+                        (*per_app.match, *daemons), per_app.pids, per_app.pid_births
+                    )
                 for w in self._writers:
-                    if w.track != Track.OTHERS or w.source.add_target(per_app):
+                    if w.track != Track.OTHERS:
                         continue
-                    if not (session.started_as_room and self._reopen_per_app(w, per_app)):
+                    try:
+                        added = w.source.add_target(per_app)
+                    except Exception:
+                        log.warning("System source could not add a call application")
+                        added = False
+                    if added:
+                        continue
+                    if session.started_as_room:
+                        self._change_scope(w, per_app, "app")
+                    elif w.source.scope == "app" and getattr(
+                        w.source, "needs_scope_confirmation", False
+                    ):
+                        self._change_scope(w, per_app, "all")
+                    elif w.source.scope == "app":
                         log.info("Others track: could not add %s to the per-app tap", app)
             have_mic = any(w.track == Track.ME for w in self._writers)
             if not have_mic and should_record_mic(self.cfg.detection.record_mic, TriggerKind.CALL):
@@ -903,46 +1036,52 @@ class Recorder:
             )
             return True
 
-    def _reopen_per_app(self, w: _TrackWriter, target: AppTarget) -> bool:
-        """A room session taps all system audio (no app to follow). Once a call upgrades it
-        in app scope, record only the call app from now on: the per-app tap starts first,
-        its frames held back until the system-wide one has stopped, and the moment between
-        is padded with silence to the longest track, so the WAV stays aligned and continuous.
-        False (the system-wide tap is kept) unless the helper confirms a per-app tap within
-        ``SCOPE_WAIT_S`` (waited for on the engine thread, outside the engine lock)."""
+    def _change_scope(self, w: _TrackWriter, target: AppTarget, requested: str) -> bool:
+        """Start and confirm the replacement before releasing the current source."""
         gate = threading.Event()
 
         def on_frames(frames: np.ndarray) -> None:  # capture thread: drop until switched
-            if gate.is_set():
-                w.on_frames(frames)
+            if gate.is_set() and new is not None:
+                w.deliver(new, frames)
 
         new: AudioSource | None = None
         try:
-            new = self.system_factory(target)
-            if new.scope == "app":  # not on Windows
+            new = self.system_factory(target) if requested == "app" else self.system_factory()
+            if new.scope == requested:
+                # The writer pads only the handoff gap. A fresh mid-session native source
+                # must not generate silence from the original session origin a second time.
+                new.timeline_origin = None
                 new.start(on_frames)
                 # Bounded wait (SCOPE_WAIT_S, once per upgrade, engine thread only) under
                 # _op_lock: a concurrent stop() waits that long rather than race the swap.
-                confirmed = new.confirmed_scope(SCOPE_WAIT_S) == "app"
+                confirmed = new.confirmed_scope(SCOPE_WAIT_S) == requested
             else:
                 confirmed = False
         except Exception:
-            log.exception("per-app system audio unavailable; still recording all system audio")
+            log.exception("Could not switch system audio scope to %s", requested)
             confirmed = False
-        if not confirmed:  # e.g. no audio process of the call app yet: the helper taps all
+        name = ", ".join(target.match) or str(target.pids)
+        if not confirmed:
             _stop_quietly(new)
-            name = ", ".join(target.match) or str(target.pids)
-            log.warning("per-app tap of %s not confirmed; recording all system audio", name)
-            self._scope_issue = name  # one notice (scope_notice), no retry
+            if requested == "app":
+                self._warn_all(name)
+            else:
+                self._scope_issue = (
+                    "Call audio unavailable",
+                    f"Could not include {name}. "
+                    "Only the original application's audio is being recorded.",
+                )
             return False
         assert new is not None  # noqa: S101 - type narrowing: confirmed implies a source
         old, t0 = w.source, self.clock()
         try:
             old.stop()
         except Exception:  # new is live; old may be half-stopped (helper already SIGTERMed)
-            log.warning("could not stop the system-wide tap cleanly", exc_info=True)
+            log.warning("Could not stop the previous system audio source cleanly", exc_info=True)
             _stop_quietly(old)
-        w.source, w.scope = new, "all→app"
+        w.previous_source_counts = w.source_counts()
+        w.replace_source(new)
+        w.scope = f"{old.scope}→{requested}"
         # Audio between the old tap's stop and gate.set() is dropped: pad the longer of the
         # lag behind the other tracks and the measured switch time (no mic track: lead 0),
         # so Others keeps to the wall clock (a few tens of ms of drift against Me remain).
@@ -951,20 +1090,18 @@ class Recorder:
         if max(lead, gap) > 0:
             w.pad_silence(max(lead, gap))
         gate.set()
-        log.info("Others track: now recording only %s", ", ".join(target.match) or target.pids)
+        if requested == "all":
+            self._scope_issue = (
+                "Recording all system audio",
+                f"To include {name}, everything the computer plays is now being recorded.",
+            )
+        log.info("Others track scope changed: %s", w.scope)
         return True
 
     def scope_notice(self) -> tuple[str, str] | None:
-        """``(title, message)`` once after a room upgrade could not switch Others to the
-        call app (app scope): all system audio is still recorded. Names the app only."""
-        name, self._scope_issue = self._scope_issue, None
-        if name is None:
-            return None
-        return (
-            "Recording all system audio",
-            f"Could not record only {name} in this session; everything the Mac plays is "
-            "recorded until it ends.",
-        )
+        """Return one notice describing the actual recording scope after a failed change."""
+        notice, self._scope_issue = self._scope_issue, None
+        return notice
 
     def stop(self) -> SessionInfo | None:
         """Stop, flush and close. Returns the session, or None if nothing was recording
@@ -1027,7 +1164,9 @@ class Recorder:
             self.last_peaks = {w.track: w.peak for w in writers}
             for w in writers:
                 if w.source.timeline_origin is not None:
-                    log.info("Windows %s startup padding: %d frames", w.track, w._padding)
+                    log.info(
+                        "Windows %s startup padding: %d frames", w.track, w.startup_padding_frames
+                    )
             self.last_dropped = {w.track: w.dropped_frames / SAMPLE_RATE for w in writers}
             session.ended_at = datetime.now().astimezone()
 
@@ -1050,6 +1189,7 @@ class Recorder:
             except Exception:
                 log.exception("saving the end of %s failed", session.directory)
             try:
+                counts = next((w.source_counts() for w in writers if w.track == Track.OTHERS), {})
                 session.update_metrics(
                     "recording",
                     {
@@ -1066,6 +1206,7 @@ class Recorder:
                         "writer_dropped_s": {  # audio lost to a stalled disk, as silence
                             str(w.track): round(w.dropped_frames / SAMPLE_RATE, 3) for w in writers
                         },
+                        **({"process_loopback": counts} if counts else {}),
                     },
                 )
                 session.save()

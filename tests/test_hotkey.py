@@ -297,7 +297,7 @@ def test_failure_toast_text(tmp_path, monkeypatch):
     got[0].on_error("taken", "x")
     ev = ctrl.events.get_nowait()
     assert ev[0] == "notice"
-    assert ev[2] == "Shortcut ⇧⌘R is used by another app — change `hotkey` in settings"
+    assert ev[2] == "Shortcut ⇧⌘R is used by another app — change `hotkey` in config.toml"
 
 
 def test_shutdown_closes_listener(tmp_path):

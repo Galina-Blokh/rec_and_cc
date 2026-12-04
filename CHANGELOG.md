@@ -7,6 +7,8 @@ All notable changes to RecAndCC are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Open **Settings…** from the Windows tray to edit the common recording, language and
+  transcription options. **Edit config.toml** opens the complete configuration (#206).
 - Opt in to date- and topic-named meeting folders after a summary on Windows or macOS with `summary.rename_folder` (#198).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
@@ -42,6 +44,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   or disable the shortcut with `""`.
 
 ### Fixed
+- Windows launch at login preserves a registry entry owned by another command or checkout.
 - Use CPU transcription when `device = "auto"` finds an incomplete CUDA runtime on Windows (#215).
 - Restore the first-time speaker model download for diarization using the original verified weights.
 - Preserve Unicode paths and values when redirecting `recandcc config` on Windows (#222).
