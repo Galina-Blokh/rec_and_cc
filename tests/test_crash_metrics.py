@@ -156,7 +156,7 @@ def test_batch_transcription_saves_rtf(tmp_path, monkeypatch):
     assert m["chunks"] > 0 and m["rtf"] >= 0 and m["audio_s"] > 0
 
 
-def test_setup_logging_adds_file_and_stderr_handlers_once(monkeypatch, tmp_path):
+def test_setup_logging_adds_file_and_stderr_handlers_once(monkeypatch, tmp_path, capsys):
     root = logging.getLogger()
     monkeypatch.setattr(root, "handlers", [])
     monkeypatch.setattr(root, "level", root.level)
@@ -176,6 +176,14 @@ def test_setup_logging_adds_file_and_stderr_handlers_once(monkeypatch, tmp_path)
         assert logging.getLogger("httpx").level == logging.WARNING
         assert installed == [logging_setup.FAULTS_FILE]
         logging.getLogger("recandcc.test").info("hello")
+        topic = "Private-" + "שם"
+        path = tmp_path / f"2026-10-26_1403_{topic}" / "summary.md"
+        try:
+            raise OSError(str(path))
+        except OSError:
+            logging.getLogger("recandcc.test").exception("could not read %s", path)
+        for output in (logging_setup.LOG_FILE.read_text("utf-8"), capsys.readouterr().err):
+            assert "Traceback" in output and "2026-10-26_1403_…" in output and topic not in output
         for h in root.handlers:
             h.flush()
         assert "recandcc.test: hello" in (tmp_path / "logs" / "recandcc.log").read_text()

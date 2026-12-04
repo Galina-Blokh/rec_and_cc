@@ -13,6 +13,7 @@ from __future__ import annotations
 import faulthandler
 import logging
 import logging.handlers
+import re
 import sys
 import threading
 import time
@@ -37,6 +38,14 @@ _faults_file = None  # kept open for faulthandler
 _installed = False
 
 
+class _PrivateFormatter(logging.Formatter):
+    # Apply after formatting so paths in exception tracebacks and stack info are covered too.
+    _topic = re.compile(r"""(\d{4}-\d{2}-\d{2}_\d{4})_[^\s/\\'"]+""")
+
+    def format(self, record: logging.LogRecord) -> str:
+        return self._topic.sub(r"\1_…", super().format(record))
+
+
 def setup_logging(level: int = logging.INFO, to_file: bool = True) -> None:
     root = logging.getLogger()
     if getattr(root, "_recandcc_configured", False):
@@ -53,7 +62,7 @@ def setup_logging(level: int = logging.INFO, to_file: bool = True) -> None:
     if sys.stderr is not None:  # pythonw.exe has no stderr
         handlers.append(logging.StreamHandler(sys.stderr))
     for h in handlers:
-        h.setFormatter(logging.Formatter(_FMT))
+        h.setFormatter(_PrivateFormatter(_FMT))
         root.addHandler(h)
     for noisy in ("faster_whisper", "httpx", "urllib3", "huggingface_hub"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

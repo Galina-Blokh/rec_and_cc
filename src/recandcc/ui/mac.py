@@ -20,6 +20,7 @@ import functools
 import logging
 import subprocess
 import threading
+from pathlib import Path
 
 import rumps  # pyright: ignore[reportMissingImports] - macOS-only dependency
 
@@ -44,6 +45,7 @@ from .common import (
     keep_prompt_text,
     open_output_folder,
     open_path,
+    open_session_async,
     osascript,
     reveal_logs,
     search_hit_label,
@@ -58,7 +60,6 @@ from .present import (
     dialog_timeout,
     forgot_notice,
     language_menu,
-    live_transcript_target,
     named_notice,
     onboarding_accepted,
     onboarding_script,
@@ -209,8 +210,8 @@ class MacApp(rumps.App):
 
                 self._toast = ToastPanel()
             self._toast.show(title, message)
-        except Exception:
-            log.exception("could not show notification: %s — %s", title, message)
+        except Exception as e:  # a toast or its exception can contain an owner's private words
+            log.error("could not show notification (%s)", type(e).__name__)
 
     # ------------------------------------------------------------------ main thread
     def _tick(self, _timer) -> None:
@@ -532,7 +533,7 @@ class MacApp(rumps.App):
     def _open_live(self, _sender) -> None:
         if not self._live_dir:
             return
-        open_path(live_transcript_target(self._live_dir))
+        open_session_async(self._live_dir, open_path, live=True)
 
     def _open_folder(self, _sender) -> None:
         if err := open_output_folder(self.cfg.output_dir):
@@ -542,7 +543,7 @@ class MacApp(rumps.App):
         self.ctrl.export_async()  # picks the newest finished session on a worker
 
     def _open_recent(self, sender) -> None:
-        open_path(sender.path)
+        open_session_async(Path(sender.path).parent, open_path)
 
     def _quit(self, _sender) -> None:
         self.timer.stop()

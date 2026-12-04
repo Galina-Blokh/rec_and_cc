@@ -249,10 +249,11 @@ def cmd_transcribe(args) -> int:
 
 def cmd_summarize(args) -> int:
     setup_logging(to_file=False)
+    from .models import SessionInfo
     from .transcribe.summary import SummaryUnavailable, clear_pending, summarize_session
 
-    directory = Path(args.session_dir).expanduser()
     try:
+        directory = SessionInfo.locate(Path(args.session_dir).expanduser())
         path = summarize_session(directory, load_config())
     except SummaryUnavailable as e:
         print(f"No summary: {e}.", file=sys.stderr)
@@ -261,7 +262,7 @@ def cmd_summarize(args) -> int:
         # the type only: the message could quote the transcript
         print(f"Can't summarize the session: {type(e).__name__}", file=sys.stderr)
         return 1
-    clear_pending(directory)
+    clear_pending(path.parent)
     print(path)
     return 0
 
@@ -487,8 +488,8 @@ def cmd_speakers(args) -> int:
     from .transcribe import voices
     from .transcribe.intro_hints import transcript_hints
 
-    directory = Path(args.session_dir).expanduser()
     try:
+        directory = SessionInfo.locate(Path(args.session_dir).expanduser())
         speakers = voices.session_speakers(directory)
         known = voices.read_session_voices(SessionInfo.load(directory).id)
         hints = transcript_hints(directory)  # reads the transcript only; stores nothing
@@ -518,15 +519,17 @@ def cmd_name_speaker(args) -> int:
     if not cfg.transcription.speaker_names:
         print("Voice profiles are off: set transcription.speaker_names = true.", file=sys.stderr)
         return 1
+    from .models import SessionInfo
     from .transcribe import voices
 
     try:
-        p = voices.name_speaker(Path(args.session_dir).expanduser(), args.label, args.name)
+        directory = SessionInfo.locate(Path(args.session_dir).expanduser())
+        p = voices.name_speaker(directory, args.label, args.name)
     except (OSError, ValueError, KeyError) as e:
         print(f"Can't name {args.label!r}: {e}", file=sys.stderr)
         return 1
     print(f"{args.label} is now {p.name} (voice profile from {p.count} session(s)).")
-    _refresh_summary(Path(args.session_dir).expanduser(), cfg)
+    _refresh_summary(directory, cfg)
     return 0
 
 
