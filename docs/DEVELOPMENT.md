@@ -164,6 +164,9 @@ watch the Windows number in CI.
 
 ## Useful commands while developing
 
+For a Windows release, follow the [Authenticode verification procedure](windows-signing.md)
+to check publisher identity, timestamps and the final file digest.
+
 The user-facing `recandcc` subcommands are documented in the README's
 [Command line](../README.md#command-line) section; the list below is developer-only.
 
