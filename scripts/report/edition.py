@@ -1,4 +1,4 @@
-"""Build the dated workshop edition from a pinned public archive and a private GitHub snapshot."""
+"""Build the project retrospective from its pinned public archive and private GitHub snapshot."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from html import unescape
 from pathlib import Path
 
 import render
-from edition_plots import render_gallery
+from edition_plots import QA_TARGET, STREAM_ENDPOINTS, TIMING, WAV_MARKERS, render_gallery
 
 ROOT = Path(__file__).resolve().parents[2]
 ARCHIVE = ROOT / "docs/reports/archive/2026-11-17-workshop.html"
@@ -41,6 +41,7 @@ SECTIONS = [
 APPENDICES = {"allprs", "allissues", "allci"}
 REPO = "Galina-Blokh/rec_and_cc"
 GITHUB = f"https://github.com/{REPO}"
+TITLE = "RecAndCC Project Retrospective"
 HISTORICAL = '<p class="edition-history">Historical analysis · 17 November 2026</p>'
 PRIVATE = re.compile(
     r"claude\.ai/[^\s<]*artifact|claude\.site/|(?:[a-z]:[/\\](?:users|windows)|/(?:users|home)/)"
@@ -105,6 +106,62 @@ def current_appendices(data, when):
     return sections(render.render(data, now=when, appendix_time=utc))
 
 
+def retrospective(ledger_sha: str) -> str:
+    adr = f"{GITHUB}/blob/{ledger_sha}/docs/adr"
+    change = STREAM_ENDPOINTS[-1][2] - STREAM_ENDPOINTS[0][2]
+    first_wav, last_wav = (others - me for _, me, others in WAV_MARKERS)
+    return (
+        '<div id="retrospective"><h2>What we set out to do</h2>'
+        "<p>RecAndCC was built for a call where the user wants captions now and a speaker-labelled "
+        "transcript afterward. We chose to record the microphone and system audio on separate "
+        "tracks so the transcript could distinguish <b>Me</b> from <b>Others</b>. We also chose "
+        "to process calls locally once the models are downloaded. The app later added summaries, "
+        "with an external provider available when the owner opts in. "
+        f'<a href="{GITHUB}/blob/{ledger_sha}/docs/requirements/intent.md">Project goals</a> · '
+        f'<a href="{adr}/0003-two-tracks-me-others-echo-dedupe.md">Two-track decision</a> · '
+        f'<a href="{adr}/0010-offline-first-model-loading.md">Offline model decision</a> · '
+        f'<a href="{GITHUB}/blob/{ledger_sha}/README.md#where-your-data-lives">Summary privacy</a></p>'
+        "<h3>What worked</h3>"
+        "<p>The v0.1 roadmap marked macOS two-track capture, region-by-region English and "
+        "Russian transcription, and Markdown, SRT and JSON output as delivered. The Windows "
+        "hardware trials came later. "
+        f'<a href="{GITHUB}/blob/{ledger_sha}/docs/ROADMAP.md#done-v01-mvp">v0.1 delivery record</a></p>'
+        "<p>By 17 November 2026 the project had merged 152 pull requests. The median change "
+        "touched 328 lines and went from open to merge in 29 minutes. Small changes were "
+        "practical for this agent-assisted project. Those timings measure delivery, and leave the quality of "
+        'an actual recording to a different test. <a href="#size">Change sizes</a> · '
+        '<a href="#cycle">Time to merge</a></p>'
+        "<p>On 4 December, two synthetic Ctrl+Shift+R events started and stopped one "
+        "recording on the test laptop. The saved session contained both tracks. That gave us "
+        "a repeatable hardware check we could run without capturing a conversation. "
+        f'<a href="{GITHUB}/issues/5#issuecomment-7409521836">Shortcut test on d1d54c3</a> · '
+        f'<a href="{GITHUB}/pull/221">Shortcut change</a></p>'
+        "<h3>Where verification fell short</h3>"
+        "<p>The November record includes one merge while its last CI run was failing. On Windows, "
+        "the harder question was whether both tracks kept the same time. In a short finished "
+        f"recording, the loopback markers started {first_wav:.1f} and {last_wav:.1f} s later "
+        'than the microphone markers. <a href="#quality">November quality gates</a> · '
+        '<a href="#plot-markers">WAV onsets</a></p>'
+        "<p>A separate experiment measured the two streams before file writing. The loopback "
+        "trailed the microphone by "
+        f"{STREAM_ENDPOINTS[0][2]:.3f} s and {STREAM_ENDPOINTS[-1][2]:.3f} s. Their separation "
+        f"changed by +{change:.3f} s over 601.250 s, exceeding the {QA_TARGET:.2f} s QA criterion. The markers used "
+        "different tones, so these endpoints alone cannot establish the cause or how the offset "
+        "changed between them. "
+        f'<a href="{TIMING}">Windows timing evidence</a></p>'
+        "<h3>What we learned and what to verify next</h3>"
+        "<p>Fast CI and small pull requests let us check changes quickly. To test the saved "
+        "recording itself, we need to play known sounds through the machine and measure both "
+        "finished files. The December checks left everyday cases for an owner to try, including "
+        "whether the app starts after signing out and back in and whether a real remote caller "
+        "is attributed correctly on the Others track. The evaluation records later trials. "
+        f'<a href="{GITHUB}/issues/5">Windows test tracker</a> · '
+        f'<a href="{GITHUB}/blob/main/docs/EVALUATION.md#windows-11-hardware">Hardware evaluation</a> · '
+        '<a href="#lessons">November lessons</a> · <a href="#recos">November recommendations</a></p>'
+        "</div>"
+    )
+
+
 def build(archive: bytes, raw: bytes, metadata: bytes) -> str:
     if digest(archive) != ORIGINAL or b"\r" in archive:
         raise ValueError("Original archive hash or line endings changed")
@@ -124,9 +181,10 @@ def build(archive: bytes, raw: bytes, metadata: bytes) -> str:
     if data["claude"]["sessions"]:
         raise ValueError("Review the scope and pricing of new usage data before publication")
     cover = (
-        '<header class="hero edition-cover"><h1>RecAndCC Workshop Report</h1>'
-        '<p class="sub">How the project was built, and what the Windows hardware tests measured.</p>'
-        f'<div class="meta"><span>{date}</span><a href="{GITHUB}">GitHub repository</a>'
+        f'<header class="hero edition-cover"><h1>{TITLE}</h1>'
+        '<p class="sub">We could deliver changes quickly. Testing a recording on a real '
+        "Windows laptop showed us which parts of the audio path still needed proof.</p>"
+        f'<div class="meta"><span>GitHub snapshot · {date}</span><a href="{GITHUB}">GitHub repository</a>'
         '<a href="#project-plots">Project plots</a><a href="#sources">Sources and method</a></div></header>'
     )
     cards = "".join(
@@ -138,14 +196,12 @@ def build(archive: bytes, raw: bytes, metadata: bytes) -> str:
         )
     )
     dashboard = (
-        '<div class="edition-dashboard"><h2>GitHub and Windows hardware</h2>'
-        f'<p class="lede">The GitHub collection began on {date}. The two acoustic experiments use '
+        f'<div class="edition-dashboard">{retrospective(release["ledger_sha"])}'
+        "<h2>Project evidence</h2>"
+        f'<p class="lede">The GitHub collection began on {date}. The two charted acoustic experiments use '
         "synthetic tones played on one Windows 11 laptop.</p>"
         f'<div class="kpis">{cards}</div>{render_gallery(data)}'
-        f'<p>In a separate <a href="{GITHUB}/issues/5#issuecomment-7409521836">Ctrl+Shift+R test</a> on commit d1d54c3, '
-        "two synthetic Win32 shortcut events started and stopped one recording. "
-        f'<a href="{GITHUB}/pull/221">Pull request #221</a> proposes this default. '
-        f'The <a href="{GITHUB}/issues/5">Windows checklist</a> tracks remaining work.</p></div>'
+        "</div>"
     )
     history["tldr"] = (
         dashboard
@@ -201,10 +257,13 @@ def build(archive: bytes, raw: bytes, metadata: bytes) -> str:
     page = SECTION.sub(lambda m: f'<section id="{m[1]}">{history[m[1]]}</section>', original)
     css = Path(__file__).with_name("edition.css").read_text(encoding="utf-8")
     page = page.replace("</head>", f"<style>{css}</style></head>", 1)
+    page = page.replace("<title>RecAndCC Workshop Report</title>", f"<title>{TITLE}</title>", 1)
     page = re.sub(r'<header class="hero">.*?</header>', lambda _: cover, page, count=1, flags=re.S)
     page = re.sub(
-        r'(<div class="brand">.*?</div><div class="muted small">).*?</div>',
-        lambda m: f"{m[1]}GitHub and Windows hardware · {date}</div>",
+        r'<div class="brand">.*?</div><div class="muted small">.*?</div>',
+        lambda _: (
+            f'<div class="brand">{TITLE}</div><div class="muted small">GitHub snapshot · {date}</div>'
+        ),
         page,
         count=1,
     )

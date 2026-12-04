@@ -215,10 +215,11 @@ run. `artifact.html` is the same page without its `<html>` wrapper, for hosts th
 their own. `.report/` is git-ignored. Claude cost is an estimate at
 Anthropic list prices (the table is in `collect.py`).
 
-### Reproducing the dated workshop edition
+### Reproducing the project retrospective
 
-The dated edition keeps the 17 November 2026 analysis and 27 original figures beside a
-new GitHub snapshot, updated appendices and six Windows and project plots. Its inputs are
+The retrospective compares the original product goals with delivery and Windows hardware
+evidence. The 17 November 2026 analysis and its 27 figures sit alongside six project and
+Windows plots and appendices from the 4 December GitHub snapshot. Its inputs are
 the byte-pinned archive under `docs/reports/archive/`, the collector JSON and a private
 release record. From a repository checkout, capture the three matching ledger references
 and the exact collector bytes together.
