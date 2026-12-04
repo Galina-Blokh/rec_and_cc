@@ -440,3 +440,29 @@ Reading it:
 To regenerate: `uv run python scripts/voice_recall_eval.py` (or
 `uv run pytest -m slow tests/test_voice_recall.py -s`). Both skip when not on macOS, when a
 `say` voice is missing or when the speaker model is not cached. Nothing is downloaded.
+
+## Windows 11 hardware
+
+On December 4, 2026, a Windows 11 Pro laptop (build 26200, CPython 3.12.13) exercised
+default speakers and a microphone through MME. The laptop had an AMD Ryzen AI 9 HX 370
+(12 cores, 24 logical processors), about 31 GiB RAM and an RTX 5070 Ti (driver 591.84).
+The baseline was `3d8734a5012d`.
+The verification used the repository's uv lockfile. Individual fixes are proposed in
+separate PRs. Check the linked PR before relying on its result in another checkout. The
+0.25 s timing criterion comes from the [Windows verification checklist](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
+
+| Path | Hardware result | Evidence |
+|---|---|---|
+| Detection | `recandcc monitor` went from idle to playing to idle. Chrome playback triggered media recording. | [Monitor run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408015397) |
+| System audio | `recandcc record --no-mic --no-transcribe --seconds 30` wrote mono 16 kHz audio. An independent loopback stream confirmed five packet-free intervals. The largest scheduled onset error was 338 ms in one run and 105 ms in the next. | [Loopback runs](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408015913) |
+| Microphone and system audio | A 13-second manual recording contained both calibration tones in each WAV. Startup skew between matching onsets was approximately 0.4–0.5 s. In a separate 601.25-second stream run, the difference grew by 0.303 s. The 0.25 s target was exceeded. | [Acoustic measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392) |
+| Transcription and captions | Local CPU transcription of Chrome playback produced English, Russian and Hebrew segments, speaker labels, Markdown, SRT and JSON. The Tk window changed during recording. The desktop SAPI English integration passed. The Russian SAPI voice was unavailable. | [CPU outputs](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408151027), [captions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408151463), [CPU regression test](https://github.com/Galina-Blokh/rec_and_cc/pull/214) |
+| Device and model loading | On this RTX 5070 Ti, CUDA initialization appeared to succeed until the first inference. The automatic-device change selected CPU. A separate fix restored the checksum-verified speaker-model download. | [Device selection](https://github.com/Galina-Blokh/rec_and_cc/pull/219), [speaker model](https://github.com/Galina-Blokh/rec_and_cc/pull/212) |
+| Ask and native menu | Keep previously terminated the process. With the fixes, Keep completed the recording and the tray stayed alive. A held popup accepted mode changes and Quit. | [Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217), [menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), [desktop evidence](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834) |
+| Warm offline run | The network audit covered Python socket and DNS calls in the real transcriber and its probe child. Across 263 Windows connection samples there were zero observed connections, zero Python network attempts and all three transcript outputs. A separate loopback positive control triggered both instruments. Short native connections can fall between samples. | [Process-level audit](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7410555816) |
+| Shortcut | On clean `d1d54c3bc80a`, Ctrl+Shift+R registered, appeared in the native menu, and started and stopped exactly one manual session. A second launch registered it again. Input was synthesized through Win32. | [Shortcut fix](https://github.com/Galina-Blokh/rec_and_cc/pull/221), [shortcut run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409521836) |
+| Local summaries, export and startup | Native menu actions produced a local summary and valid DOCX/PDF files. Explorer opened the intended folder. The login toggle created and removed the expected Run value. Startup after sign-out and sign-in remains pending. | [Native actions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834), [summary](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408574068), [export](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408575146) |
+
+Also pending are headset routing and endpoint changes, speaker attribution on an external
+call, and an attended visual check of mixed-direction Hebrew text. The tracker distinguishes
+single-commit runs from tests that required several work-in-progress fixes. [Windows tracker](https://github.com/Galina-Blokh/rec_and_cc/issues/5)

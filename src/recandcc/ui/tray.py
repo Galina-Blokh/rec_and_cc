@@ -117,7 +117,8 @@ class TkCaptions:
     All tkinter calls happen on one dedicated thread that owns its own ``Tk`` root; other
     threads only ``post()`` commands onto a queue that the Tk thread polls. Commands:
     ``("show", title, display)``, ``("append", segments)``, ``("end",)``, ``("hide",)``,
-    ``("reveal",)``. Closing the window hides it until the next session.
+    ``("reveal",)`` and ``("prompt", show_prompt, app, kind, prompt_id)``. The captions thread
+    calls ``show_prompt`` with its hidden root as the parent. Closing captions hides the window.
     """
 
     POLL_MS = 150

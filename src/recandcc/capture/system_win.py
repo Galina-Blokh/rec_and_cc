@@ -1,9 +1,10 @@
 """Windows system-audio capture: WASAPI loopback of the default output via PyAudioWPatch.
 
-UNTESTED (written without access to a Windows machine).
+Default-output capture and packet-free silent gaps were exercised on Windows 11 (#5).
+Timing varied across trials. Endpoint switching still needs hardware verification.
 
-WASAPI loopback delivers *no packets* while nothing is playing. To keep others.wav
-time-aligned with me.wav, the worker thread inserts zeros whenever the stream has
+WASAPI loopback delivers *no packets* while nothing is playing. The worker represents
+those periods with silence by inserting zeros whenever the stream has
 fallen behind wall-clock time by more than GAP_FILL_S.
 """
 

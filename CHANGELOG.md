@@ -7,6 +7,8 @@ All notable changes to RecAndCC are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+
+- Document Windows 11 hardware checks and open verification steps in [the evaluation](docs/EVALUATION.md#windows-11-hardware).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
   without a key opens the same sign-in once and is written after the key is saved (US-36, #177).
@@ -35,7 +37,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
 ### Fixed
-- Keep the Windows tray running after answering an Ask-mode recording prompt.
+- Keep the Windows tray running after answering an Ask-mode recording prompt (#213).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"

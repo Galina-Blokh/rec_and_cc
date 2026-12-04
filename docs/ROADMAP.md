@@ -10,7 +10,7 @@
       (3D-Speaker CAM++ via sherpa-onnx, ~8.5 s per hour of audio)
 - [x] Markdown / SRT / JSON transcripts in `~/Documents/Transcribes`
 - [x] RecAndCC.app with in-app permission requests and first-run setup
-- [x] Launch at login; Windows backends (untested on hardware)
+- [x] Launch at login; Windows backends ([hardware results](EVALUATION.md#windows-11-hardware))
 - [x] Live transcription while recording + floating live captions window (~1 s behind speech on the GPU)
 - [x] MLX Whisper on the Apple-silicon GPU: live captions ~1.2 s behind speech, 1-hour meeting in ~2.5 min
 - [x] Audio retention: delete audio N days after transcription (menu + config)
@@ -48,9 +48,13 @@ acceptance criteria.
       MLX / llama.cpp), SQLite FTS search, DOCX/PDF export. Done: search, summaries (Apple
       silicon; Windows/Linux on the CPU through ONNX Runtime), the meeting notes view and
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
-- ~~**Windows for real**~~ ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)): hardware test pass, per-app capture, installer,
-      signing. Not planned: closed, no Windows hardware available; the Windows backends stay
-      as they are and CI keeps running the fast suite on Windows.
+- [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
+      Windows 11 hardware testing is underway. See [measured results](EVALUATION.md#windows-11-hardware).
+      A fresh login and a call with a second participant remain open. The owner can prioritize
+      [per-app capture](https://github.com/Galina-Blokh/rec_and_cc/issues/209),
+      [native settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206),
+      [installer packaging](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
+      [code signing](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
       right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
       `language_models` routing to a pinned ivrit.ai Whisper (#85), right-to-left captions and

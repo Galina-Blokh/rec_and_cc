@@ -26,24 +26,24 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 untested on Windows hardware (none available; #5 not planned) |
+| US-18 | Runs on Windows | 🟡 Windows 11 hardware checks in progress ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)) |
 | US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
-| US-26 | Name speakers and forget voices from the menu | 🟡 macOS menu (first lines and an audio sample) and Windows tray (tray untested on Windows hardware) (#1) |
+| US-26 | Name speakers and forget voices from the menu | 🟡 macOS menu (first lines and an audio sample) and Windows tray (speaker-naming dialogs awaiting hardware checks) (#1) |
 | US-31 | Speaker names from the call app's participant list | 🟡 shipped (#80, #1 A.3): opt-in, macOS, one-to-one only |
 | US-35 | Call-app names in a room recording a call joined | 🟡 claimed (#1): fake-tested; older transcripts stay unnamed |
 | US-25 | Export a transcript to DOCX and PDF | 🟡 CLI, macOS menu and Windows tray, custom templates (#4) |
 | US-27 | Meeting summaries and action items | 🟡 opt-in, Apple silicon (MLX) and Windows/Linux (CPU, ONNX Runtime); no quality evaluation yet (#4) |
 | US-22 | Room listening (opt-in) | 🟡 locked screen, CPU and battery not measured (#2) |
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
-| US-28 | Browse past meetings | 🟡 Windows window untested on Windows hardware (none available) |
+| US-28 | Browse past meetings | 🟡 Meeting notes opened on Windows 11, individual note actions still being checked |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
-| US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, no hardware check (#6) |
+| US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, visual Hebrew ordering still awaits review (#6) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
 | US-30 | Change common settings in a window | 🟡 macOS settings window shipped (#86), not on Windows |
 | US-34 | Warn when recordings go to a network volume | 🟡 shipped (#110): detection is fake-tested, no real share or Windows drive checked |
-| US-36 | Cloud summaries (opt-in): ChatGPT or Claude writes the summary | 🟡 backend and menus (#177): macOS menu and Windows tray (tray untested on hardware); keys, requests and prompts fake-tested |
+| US-36 | Cloud summaries (opt-in): ChatGPT or Claude writes the summary | 🟡 backend and menus (#177): macOS menu and Windows tray (cloud-provider actions untested on Windows hardware); keys, requests and prompts fake-tested |
 
 ---
 
@@ -211,8 +211,8 @@ while I decide.*
 ### US-18 Runs on Windows
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
-- **Not yet:** a real-hardware test pass, per-app capture, installer; no Windows hardware is
-  available, and #5 was closed as not planned.
+- **Hardware status:** see [Windows 11 results](../EVALUATION.md#windows-11-hardware) for the
+  tested source revisions, supported evidence and pending checks in #5.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the
@@ -443,7 +443,8 @@ its transcript, so that I know what was decided and who does what without reread
   ~1–2 min, offline. Checked by the slow `test_summary_timing.py` (hard bound 120 s, a
   synthetic ~9,000-word en/ru transcript, model from the local cache; interim result in
   `docs/EVALUATION.md`).
-- **Not yet:** Windows/CPU backend (llama.cpp), a quality evaluation on real meetings (#4).
+- **Windows CPU:** the local ONNX Runtime provider produced a summary on Windows 11. A
+  quality evaluation on real meetings remains open (#4).
 
 ### US-22 Room listening (opt-in)
 *As the owner, I want a conversation next to the laptop (an in-person meeting) recorded
@@ -656,4 +657,4 @@ leaves this computer.* (#177)
   resumes waiting summaries using the current choice.
 - **When** Local is selected, **then** it applies immediately for new summary work, an older cloud
   dialog cannot override it, and a failed settings save never silently restores cloud summaries.
-- **Not yet:** the Windows tray on real hardware; a quality evaluation on real meetings (#4).
+- **Not yet:** opt-in cloud actions through the Windows tray and a quality evaluation on real meetings (#4).

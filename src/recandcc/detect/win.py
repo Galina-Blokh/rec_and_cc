@@ -1,4 +1,6 @@
-"""Windows audio activity detection. UNTESTED (written without access to Windows).
+"""Windows audio activity detection. Default render sessions checked on Windows 11 (#5).
+
+Packaged-app microphone attribution still needs hardware verification.
 
 Output: pycaw ``AudioUtilities.GetAllSessions()`` enumerates WASAPI render sessions of the
 default endpoint; a session whose ``State == AudioSessionStateActive (1)`` is playing.
