@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -23,7 +24,7 @@ def test_reject_invalid_pid_before_windows_calls(pid):
         activation.with_process_client(pid, None)
 
 
-@pytest.mark.parametrize("timeout", [None, 0, -1, float("inf"), float("nan")])
+@pytest.mark.parametrize("timeout", [None, 0, -1, True, 10**400, float("inf"), float("nan")])
 def test_timeout_must_be_bounded(timeout):
     with pytest.raises(ValueError, match="timeout"):
         activation.with_process_client(42, None, timeout)
@@ -88,6 +89,7 @@ def test_bad_activation_result_never_borrows_client(monkeypatch, code, interface
     with pytest.raises(activation.ProcessLoopbackError) as error:
         activation._use_client(42, calls.append, 0.1)
     assert error.value.stage == "result" and not calls
+    assert error.value.hresult == (code or None)
 
 
 def test_accepted_request_borrows_client_once(monkeypatch):
@@ -156,7 +158,17 @@ def test_real_activation_of_owned_idle_child():
 
     def worker(pid, result):
         try:
-            activation.with_process_client(pid, lambda client: result.append(bool(client)))
+            from recandcc.capture import _win_packets as packets
+
+            stop = threading.Event()
+            output = queue.Queue()
+
+            def ready(fmt):
+                result.append(fmt in (packets.PRIMARY, packets.COMPATIBLE))
+                stop.set()
+
+            packets.read_packets(pid, stop, output, ready)
+            assert output.empty()
         except Exception as exc:
             result.append(str(exc))
 

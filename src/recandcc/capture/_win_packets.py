@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes as ct
+import logging
 import queue
 import sys
 import time
@@ -60,7 +61,10 @@ class PcmFormat:
 
 PRIMARY = PcmFormat(16000, 1)
 COMPATIBLE = PcmFormat(44100, 2)
+DATA_DISCONTINUITY = 1
 SILENT = 2
+TIMESTAMP_ERROR = 4
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +116,12 @@ def _read_stream(client, fmt, stop, output, ready):
                 elif wait_result != 258:  # WAIT_TIMEOUT
                     raise ct.WinError(ct.get_last_error())
         finally:
-            client.Stop()
+            try:
+                client.Stop()
+            except Exception as exc:
+                log.warning(
+                    "Windows process loopback Stop failed (code %s)", getattr(exc, "hresult", None)
+                )
     finally:
         _close(handle)
 
@@ -144,7 +153,8 @@ def read_packets(pid: int, stop: StopSignal, output: queue.Queue, ready) -> None
     """Serve one include-tree scope until stopped. Call on a dedicated MTA worker.
 
     A full bounded output queue ends this generation; never stall the reader or
-    silently discard bytes. The controller's ready callback must only signal/queue.
+    silently discard bytes. A stop discards packets the client has not handed off yet.
+    The controller's ready callback must only signal/queue.
     """
     from ._win_activation import with_process_client
 
@@ -152,19 +162,25 @@ def read_packets(pid: int, stop: StopSignal, output: queue.Queue, ready) -> None
         if stop.is_set():
             return
         retry = False
+        saturated = False
 
         def run(client, fmt=fmt):
-            nonlocal retry
+            nonlocal retry, saturated
             try:
                 _initialize(client, fmt)
             except Exception as exc:
-                code = getattr(exc, "hresult", 0) & 0xFFFFFFFF
+                code = (getattr(exc, "hresult", None) or 0) & 0xFFFFFFFF
                 if fmt != PRIMARY or code != 0x88890008:  # AUDCLNT_E_UNSUPPORTED_FORMAT
                     raise
                 retry = True
                 return
-            _read_stream(client, fmt, stop, output, ready)
+            try:
+                _read_stream(client, fmt, stop, output, ready)
+            except queue.Full:
+                saturated = True
 
         with_process_client(pid, run)
+        if saturated:
+            raise queue.Full("Windows process audio queue saturated")
         if not retry:
             return

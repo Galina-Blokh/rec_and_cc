@@ -265,19 +265,24 @@ Keep raw inputs, API caches and the release metadata private.
 
 ## Windows process-loopback hardware check
 
-On Windows 11, the following optional test activates a process-loopback client twice
-for a new idle child owned by the test. It opens no microphone and reads no audio.
-
-The packet reader requests shared 16 kHz mono PCM. If Windows rejects that format,
-it activates a new client and tries the Microsoft sample's 44.1 kHz stereo PCM.
-Each packet carries its frame count, native flags, device position and QPC timestamp.
-A full application queue ends the current capture attempt without delaying Windows.
+On Windows 11, the following optional test opens and starts a process-loopback client
+twice for a new idle child owned by the test. It stops before the first packet read.
 
 ```powershell
 $env:RECANDCC_TEST_PROCESS_AUDIO = "1"
 uv run pytest -m slow tests/test_windows_process_activation.py
 Remove-Item Env:RECANDCC_TEST_PROCESS_AUDIO
 ```
+
+The packet reader requests shared 16 kHz mono PCM. If Windows rejects that format,
+it activates a new client with the shared 44.1 kHz stereo PCM format and zero
+duration used in the [Microsoft sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/ApplicationLoopback/cpp/LoopbackCapture.cpp).
+Each packet carries its frame count, native flags, device position and QPC timestamp.
+A full application queue ends the current capture attempt without delaying Windows.
+The converter brackets the native QPC against the recorder's monotonic clock. It
+uses arrival and device-frame progress for a bad timestamp and pads timed gaps in
+bounded float32 blocks. The timeline tests cover independent clock origins and
+packet arrivals before previously emitted silence.
 
 ## Third-party licences (transcript export)
 
