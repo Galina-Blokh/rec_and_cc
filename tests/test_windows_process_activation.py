@@ -23,6 +23,12 @@ def test_reject_invalid_pid_before_windows_calls(pid):
         activation.with_process_client(pid, None)
 
 
+@pytest.mark.parametrize("timeout", [None, 0, -1, float("inf"), float("nan")])
+def test_timeout_must_be_bounded(timeout):
+    with pytest.raises(ValueError, match="timeout"):
+        activation.with_process_client(42, None, timeout)
+
+
 def test_older_build_skips_native_activation(monkeypatch):
     monkeypatch.setattr(activation.sys, "platform", "win32")
     monkeypatch.setattr(
@@ -35,12 +41,67 @@ def test_older_build_skips_native_activation(monkeypatch):
 def test_only_one_outstanding_native_request(monkeypatch):
     monkeypatch.setattr(activation, "_pending", None)
     first = activation._new_completion()
-    with pytest.raises(RuntimeError, match="still pending"):
+    with pytest.raises(activation.ProcessLoopbackError, match="pending"):
         activation._new_completion()
     first.set()  # a late native callback lets a future request try again
     second = activation._new_completion()
     first.set()
     assert not second.is_set()
+
+
+def test_rejected_request_and_timeout_have_different_gate_lifetimes(monkeypatch):
+    monkeypatch.setattr(activation, "_pending", None)
+
+    def reject(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(activation, "_request", reject)
+    with pytest.raises(KeyboardInterrupt):
+        activation._use_client(42, None, 0.001)
+
+    events, calls = [], []
+
+    def accept(_, event):
+        events.append(event)
+        return object(), object()
+
+    monkeypatch.setattr(activation, "_request", accept)
+    with pytest.raises(activation.ProcessLoopbackError, match="timeout"):
+        activation._use_client(42, calls.append, 0.001)
+    with pytest.raises(activation.ProcessLoopbackError, match="pending"):
+        activation._use_client(42, calls.append, 0.001)
+    assert not calls and len(events) == 1
+    events[0].set()
+    assert not activation._new_completion().is_set()
+
+
+@pytest.mark.parametrize(("code", "interface"), [(-5, object()), (0, None)])
+def test_bad_activation_result_never_borrows_client(monkeypatch, code, interface):
+    monkeypatch.setattr(activation, "_pending", None)
+
+    def accepted(_, done):
+        done.set()
+        return SimpleNamespace(GetActivateResult=lambda: (code, interface)), object()
+
+    monkeypatch.setattr(activation, "_request", accepted)
+    calls = []
+    with pytest.raises(activation.ProcessLoopbackError) as error:
+        activation._use_client(42, calls.append, 0.1)
+    assert error.value.stage == "result" and not calls
+
+
+def test_accepted_request_borrows_client_once(monkeypatch):
+    monkeypatch.setattr(activation, "_pending", None)
+
+    def accepted(_, done):
+        done.set()
+        return object(), object()
+
+    monkeypatch.setattr(activation, "_request", accepted)
+    monkeypatch.setattr(activation, "_result", lambda _: "borrowed")
+    calls = []
+    activation._use_client(42, calls.append, 0.1)
+    assert calls == ["borrowed"]
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -73,9 +134,10 @@ def test_worker_balances_com_after_use(monkeypatch, fail):
     monkeypatch.setattr(activation, "_get_apartment", get_apartment, raising=False)
     monkeypatch.setattr(activation, "_use_client", use)
     if fail:
-        with pytest.raises(OSError, match="fake denied") as error:
+        with pytest.raises(activation.ProcessLoopbackError) as error:
             activation.with_process_client(42, events.append)
-        assert error.value.__context__ is None
+        assert error.value.__context__ is None and error.value.stage == "activate"
+        assert error.value.hresult == 5
     else:
         activation.with_process_client(42, events.append)
     assert events == [("init", 0), ("use", 42, 2.0), *([] if fail else ["borrowed"]), "uninit"]
