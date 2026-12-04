@@ -13,6 +13,9 @@
 #if Len(Revision) != 40 || !FileExists(Stage + "\" + VersionDir + "\python.exe")
   #error Missing staged interpreter or invalid revision
 #endif
+#if !FileExists(Stage + "\" + VersionDir + "\pythonw.exe") || !FileExists(Stage + "\" + VersionDir + "\build-inputs.json")
+  #error Missing GUI interpreter or build inventory
+#endif
 #define Digit 0
 #sub CheckDigit
   #if Pos(Copy(Revision, Digit, 1), "0123456789abcdef") == 0
@@ -33,6 +36,7 @@ AppVersion={#ProductVersion}
 DefaultDirName={userpf}\RecAndCC\App
 DisableDirPage=yes
 UsePreviousAppDir=no
+UsePreviousTasks=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
@@ -190,12 +194,15 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var Value: String;
 begin
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('startup') then begin
     if not RegValueExists(HKCU, RunKey, 'RecAndCC') then begin
       if not RegWriteStringValue(HKCU, RunKey, 'RecAndCC', StartupCommand) then
         RaiseException('Could not register launch at login.');
-    end else SuppressibleMsgBox('The existing login entry was preserved. To switch installations, disable startup in the old one first.', mbInformation, MB_OK, IDOK);
+    end else if not (RegQueryStringValue(HKCU, RunKey, 'RecAndCC', Value) and
+      (CompareText(Value, StartupCommand) = 0)) then
+      SuppressibleMsgBox('The existing login entry was preserved. To switch installations, disable startup in the old one first.', mbInformation, MB_OK, IDOK);
   end;
 end;
 

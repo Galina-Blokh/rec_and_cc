@@ -22,18 +22,34 @@ def test_runtime_and_setup_use_the_launchers_mutex_names():
         assert f"'Global\\RecAndCC.' + UserSid('') + '.{role}'" in setup
 
 
+def test_setup_requires_fresh_opt_in_to_register_login():
+    assert "UsePreviousTasks=no" in RECIPE.read_text(encoding="utf-8").splitlines()
+
+
 @pytest.mark.skipif(not ISCC, reason="set RCC_TEST_ISCC to the verified Inno 7 compiler")
-@pytest.mark.parametrize("case", ["valid", "bad-character", "wrong-pointer", "missing-python"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "bad-character",
+        "uppercase",
+        "wrong-pointer",
+        "python.exe",
+        "pythonw.exe",
+        "build-inputs.json",
+    ],
+)
 def test_recipe_requires_consistent_stage(tmp_path, case):
-    revision = ("z" if case == "bad-character" else "a") * 40
+    revision = {"bad-character": "z", "uppercase": "A"}.get(case, "a") * 40
     version = "v-" + revision
     stage = tmp_path / "stage"
     runtime = stage / version
     runtime.mkdir(parents=True)
     for name in ["rcc.exe", "RecAndCC.exe"]:
         (stage / name).write_bytes(b"fixture")
-    if case != "missing-python":
-        (runtime / "python.exe").write_bytes(b"fixture")
+    for name in ("python.exe", "pythonw.exe", "build-inputs.json"):
+        if case != name:
+            (runtime / name).write_bytes(b"fixture")
     (stage / "current.txt").write_text("different" if case == "wrong-pointer" else version)
     output = tmp_path / "out"
     output.mkdir()

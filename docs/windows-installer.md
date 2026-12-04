@@ -33,7 +33,8 @@ previous compatible installer to switch back. Keep a copy of both installers unt
 the upgrade and queued-session recovery have been checked. User settings and model
 downloads continue in their existing locations.
 
-**Launch at login.** The optional setup task registers the quoted installed launcher
+**Launch at login.** The task starts unchecked on every run, so repair and upgrade respect
+a login setting turned off in the tray. The optional setup task registers the quoted installed launcher
 with the `run` verb when the Run value is free. To migrate from a source checkout,
 disable launch at login there first, then choose the task. Uninstall removes a matching
 installed command. A different registry command remains untouched.
