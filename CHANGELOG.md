@@ -35,6 +35,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
 ### Fixed
+- Keep the Windows tray running after answering an Ask-mode recording prompt.
 - Windows dual-track recordings and live captions share one timeline. When the microphone
   opens later, `me.wav` begins with the matching duration of silence (#224).
 - Windows loopback recordings use native packet times when playback resumes, keeping a
