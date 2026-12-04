@@ -81,3 +81,16 @@ def test_custom_languages_preserved_and_new_folder_is_only_validated(shown, tmp_
 def test_invalid_folder_does_not_save(shown, path):
     with pytest.raises(ValueError, match="output_dir"):
         form.saved_values(shown, 1, 0, path, set())
+
+
+@pytest.mark.parametrize(
+    "client,available,expected",
+    [
+        ((800, 900), (1200, 1000), 18),
+        ((800, 1200), (900, 800), 12),
+        ((1200, 800), (900, 900), 13),
+        ((100, 100), (2, 2), 1),
+    ],
+)
+def test_large_text_fits_both_dimensions(client, available, expected):
+    assert form.fitting_points(18, client, available) == expected

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import ctypes as ct
+import logging
 import ntpath
 import sys
 from collections.abc import Callable
 from ctypes import wintypes as wt
+
+from .settings_form import fitting_points
 
 if sys.platform != "win32":
     raise ImportError("Windows settings require Win32")
@@ -53,11 +56,42 @@ _metrics = bind(
 )
 
 
+class _MonitorInfo(ct.Structure):
+    _fields_ = [("size", wt.DWORD), ("monitor", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
+
+
+_monitor = bind(user, "MonitorFromWindow", wt.HANDLE, wt.HWND, wt.DWORD)
+_monitor_info = bind(user, "GetMonitorInfoW", wt.BOOL, wt.HANDLE, ct.POINTER(_MonitorInfo))
+_window_rect = bind(user, "GetWindowRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
+_client_rect = bind(user, "GetClientRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
+
+
+def fit_dialog_font(hwnd: int, points: int) -> int:
+    """Measure before showing. Preserve the message font up to the available work area."""
+    info = _MonitorInfo()
+    info.size = ct.sizeof(info)
+    window, client = wt.RECT(), wt.RECT()
+    if not (
+        _monitor_info(_monitor(hwnd, 2), ct.byref(info))
+        and _window_rect(hwnd, ct.byref(window))
+        and _client_rect(hwnd, ct.byref(client))
+    ):
+        return points
+    border_x = window.right - window.left - client.right
+    border_y = window.bottom - window.top - client.bottom
+    available = (
+        info.work.right - info.work.left - border_x,
+        info.work.bottom - info.work.top - border_y,
+    )
+    return fitting_points(points, (client.right, client.bottom), available)
+
+
 def system_font() -> tuple[str, int]:
     data = _Metrics()
     data.size = ct.sizeof(data)
     if _metrics(0x29, data.size, ct.byref(data), 0, 96):  # SPI_GETNONCLIENTMETRICS
         return data.message.face, max(1, round(abs(data.message.height) * 72 / 96))
+    logging.getLogger(__name__).debug("Windows message font unavailable; using Segoe UI")
     return "Segoe UI", 9
 
 

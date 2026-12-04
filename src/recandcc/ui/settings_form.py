@@ -27,6 +27,12 @@ class Control(IntEnum):
     HOTKEY = 111
 
 
+class MissingSelection(ValueError):
+    def __init__(self, control: Control, message: str):
+        super().__init__(message)
+        self.control = control
+
+
 MODES = (("off", "Off"), ("ask", "Ask"), ("auto", "Record automatically"))
 LANGUAGES = {Control.EN: "en", Control.RU: "ru", Control.HE: "he"}
 TOGGLES = {
@@ -114,6 +120,15 @@ def _wide(text: str) -> bytes:
     return (text.replace("\0", "�") + "\0").encode("utf-16-le", "replace")
 
 
+def fitting_points(points: int, client: tuple[int, int], available: tuple[int, int]) -> int:
+    """Keep the chosen font when it fits, or reduce it against the tighter dimension."""
+    width, height = client
+    if width <= 0 or height <= 0:
+        return points
+    free_width, free_height = available
+    return max(1, min(points, points * free_width // width, points * free_height // height))
+
+
 def dialog_template(shown: dict, font: str, points: int) -> bytes:
     """Pack Microsoft's DLGTEMPLATE / DLGITEMTEMPLATE, including DWORD alignment."""
     items = form_items(shown)
@@ -143,20 +158,23 @@ def saved_values(shown: dict, mode: int, model: int, folder: str, checked: set[C
     cleaned = folder.strip()
     if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] == '"':
         cleaned = cleaned[1:-1].strip()
-    validate_settings({"output_dir": cleaned})
+    try:
+        validate_settings({"output_dir": cleaned})
+    except RuntimeError as error:  # pathlib cannot resolve this ~user on the current machine
+        raise ValueError("output_dir must be an absolute path") from error
     # A case-only edit, a trailing backslash or a home alias must not overwrite a hand edit.
     if _path_key(cleaned) == _path_key(shown["output_dir"]):
         cleaned = shown["output_dir"]
     langs = [code for control, code in LANGUAGES.items() if control in checked]
     langs.extend(code for code in shown["languages"] if code not in LANGUAGES.values())
     if not 0 <= mode < len(MODES):
-        raise ValueError("Choose a detection mode.")
+        raise MissingSelection(Control.MODE, "Choose a detection mode.")
     values: dict = {key: control in checked for control, key in TOGGLES.items()}
     values.update(mode=MODES[mode][0], output_dir=cleaned, languages=langs)
     choices = model_choices(shown)
     if choices:
         if not 0 <= model < len(choices):
-            raise ValueError("Choose a Whisper model.")
+            raise MissingSelection(Control.MODEL, "Choose a Whisper model.")
         values["model"] = choices[model]
     return values
 
