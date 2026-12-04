@@ -3,7 +3,7 @@
 The portable tests stub pystray and Pillow, including language selection, search,
 exports and retention. Windows also checks the installed Win32 backend hook.
 
-Stories: US-03, US-11, US-15, US-18, US-19, US-20, US-25, US-28.
+Stories: US-03, US-11, US-15, US-18, US-19, US-20, US-25, US-28, US-30.
 """
 
 from __future__ import annotations
@@ -109,6 +109,28 @@ def test_search_menu_item_opens_the_window(tray):
     assert app.search.posted == [("ask",)]
 
 
+def test_settings_and_config_editor_and_live_captions(tray, monkeypatch):
+    app = _app(tray)
+    opened, settings = queue.Queue(), []
+    app.ctrl.open_settings_async = lambda: settings.append(True)
+    app.captions = FakeWindow()
+    monkeypatch.setattr(tray, "open_path", lambda *args: opened.put(args))
+    actions = {i[0]: i[1] for i in app._menu() if i and isinstance(i[0], str)}
+    actions["Settings…"]()
+    actions["Edit config.toml"]()
+    assert settings == [True] and opened.get(timeout=1) == (tray.CONFIG_PATH, True)
+    app._live_id = "synthetic"
+    for enabled in (False, True):
+        app.cfg.live_captions = enabled
+        app.ctrl.events.put(("settings_saved", {"live_captions": enabled}))
+        app._drain()
+    assert app.captions.posted == [("hide",), ("reveal",)]
+    app.ctrl.events.put(("settings_fallback",))
+    app._drain()
+    assert opened.get(timeout=3) == (tray.CONFIG_PATH, True)
+    assert app.notices[-1][0] == "Settings window unavailable"
+
+
 def test_search_events_reach_the_window_including_failures(tray):
     app = _app(tray)
     hit, err = object(), RuntimeError("disk")
@@ -121,6 +143,26 @@ def test_search_events_reach_the_window_including_failures(tray):
         ("results", "budget", err),
     ]
     assert app.notices == []  # the window shows the status; no toast carries the query
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_settings_close_when_tray_exits(tray, interrupt):
+    app = _app(tray)
+    closed = []
+    app._poll = app._onboard = lambda: None
+    app.ctrl.close_settings_and_wait = lambda: closed.append(True)
+
+    def run():
+        if interrupt:
+            raise KeyboardInterrupt
+
+    app.icon = types.SimpleNamespace(run=run)
+    if interrupt:
+        with pytest.raises(KeyboardInterrupt):
+            app.run()
+    else:
+        app.run()
+    assert closed == [True]
 
 
 def test_search_window_submits_queries_and_opens_matches(tray, tmp_path, monkeypatch):

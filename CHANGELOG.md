@@ -7,6 +7,8 @@ All notable changes to RecAndCC are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Open **Settings…** from the Windows tray to edit the common recording, language and
+  transcription options. **Edit config.toml** opens the complete configuration (#206).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
   without a key opens the same sign-in once and is written after the key is saved (US-36, #177).

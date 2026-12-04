@@ -45,6 +45,7 @@ TOGGLES = {
 # Standard dialog classes (DLGITEMTEMPLATE class ordinals) and control styles.
 BUTTON, EDIT, STATIC, COMBO = 0x80, 0x81, 0x82, 0x85
 TABSTOP = 0x10000
+GROUP = 0x20000  # WS_GROUP limits arrow-key navigation to related controls
 CHECK = TABSTOP | 3  # BS_AUTOCHECKBOX
 CHOICE = TABSTOP | 0x200003  # WS_VSCROLL | CBS_DROPDOWNLIST
 FIELD = TABSTOP | 0x800080  # WS_BORDER | ES_AUTOHSCROLL
@@ -86,7 +87,7 @@ def form_items(shown: dict) -> list[Item]:
         Item(STATIC, -1, "Transcripts &folder", 9, 32, 96, 10),
         Item(EDIT, c.FOLDER, shown["output_dir"], 9, 44, 200, 14, FIELD),
         Item(BUTTON, c.BROWSE, "&Browse…", 213, 43, 46, 16, TABSTOP),
-        Item(STATIC, -1, "Transcription languages", 9, 66, 245, 10),
+        Item(BUTTON, -1, "Transcription languages (none = any)", 5, 62, 256, 49, GROUP | 7),
         Item(BUTTON, c.EN, "&English", 9, 78, 71, 13, CHECK),
         Item(BUTTON, c.RU, "&Russian", 86, 78, 71, 13, CHECK),
         Item(BUTTON, c.HE, "&Hebrew", 163, 78, 71, 13, CHECK),
@@ -116,8 +117,8 @@ def form_items(shown: dict) -> list[Item]:
 
 
 def _wide(text: str) -> bytes:
-    # A public settings string cannot inject another item into a NUL-terminated template.
-    return (text.replace("\0", "�") + "\0").encode("utf-16-le", "replace")
+    # Win32 reserves NUL for the terminator and a leading U+FFFF for an ordinal.
+    return (text.replace("\0", "�").replace("\uffff", "�") + "\0").encode("utf-16-le", "replace")
 
 
 def fitting_points(points: int, client: tuple[int, int], available: tuple[int, int]) -> int:
@@ -137,9 +138,17 @@ def dialog_template(shown: dict, font: str, points: int) -> bytes:
     buf += b"\0" * 4 + _wide("RecAndCC Settings") + struct.pack("<H", points) + _wide(font)
     for item in items:
         buf += b"\0" * (-len(buf) % 4)
+        style = 0x50000000 | item.style  # WS_CHILD | WS_VISIBLE
+        if item.kind == STATIC or item.id in {
+            Control.BROWSE,
+            Control.EN,
+            Control.KEEP,
+            Control.SAVE,
+        }:
+            style |= GROUP
         buf += struct.pack(
             "<II4hHHH",
-            0x50000000 | item.style,  # WS_CHILD | WS_VISIBLE
+            style,
             0,
             item.x,
             item.y,
@@ -158,13 +167,14 @@ def saved_values(shown: dict, mode: int, model: int, folder: str, checked: set[C
     cleaned = folder.strip()
     if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] == '"':
         cleaned = cleaned[1:-1].strip()
-    try:
-        validate_settings({"output_dir": cleaned})
-    except RuntimeError as error:  # pathlib cannot resolve this ~user on the current machine
-        raise ValueError("output_dir must be an absolute path") from error
     # A case-only edit, a trailing backslash or a home alias must not overwrite a hand edit.
     if _path_key(cleaned) == _path_key(shown["output_dir"]):
         cleaned = shown["output_dir"]
+    else:
+        try:
+            validate_settings({"output_dir": cleaned})
+        except RuntimeError as error:  # pathlib cannot resolve this ~user on the current machine
+            raise ValueError("output_dir must be an absolute path") from error
     langs = [code for control, code in LANGUAGES.items() if control in checked]
     langs.extend(code for code in shown["languages"] if code not in LANGUAGES.values())
     if not 0 <= mode < len(MODES):
