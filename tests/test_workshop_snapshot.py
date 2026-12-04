@@ -17,7 +17,7 @@ def test_readme_points_to_the_reviewed_offline_snapshot():
     assert "claude.ai/artifact" not in readme and "claude.site/" not in readme
     page = (ROOT / link[1]).read_bytes()
     assert sha256(page).hexdigest() == (
-        "491d0294170274a480378a6bf05ff445ed9b403154fa758f62cb9a596f5f4a50"
+        "e792ea0349bad1048bd8818d2ba6b4cff1802f2c9faa5683460b90cfb1ecaabf"
     )
     assert page.count(b'<figure class="chart"') == 27
     css = (ROOT / "scripts/report/edition.css").read_text(encoding="utf-8")

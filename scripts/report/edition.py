@@ -141,10 +141,11 @@ def retrospective(ledger_sha: str) -> str:
         "We changed automatic device selection to test inference before choosing CUDA. Installing the verified "
         "library on the test laptop then let us measure what the GPU saved. The 4 December benchmark on "
         "b98d606, reported at 16:50 UTC, measured median times of 8.844 s on CPU and 0.5435 s on CUDA. "
-        "Later, the packaged app produced all three transcript formats on both devices. "
+        "In a separate check, the packaged command-line app wrote Markdown, SRT and JSON "
+        "for one clip in each language on both CPU and CUDA. "
         '<a href="#plot-whisper-time">Paired timing experiment</a> · '
         f'<a href="{GITHUB}/pull/219">Device selection fix</a> · '
-        f'<a href="{GITHUB}/issues/210#issuecomment-7421361952">Packaged application check</a></p>'
+        f'<a href="{GITHUB}/issues/210#issuecomment-7421361952">Packaged CLI check</a></p>'
         "<p>The November record includes one merge while its last CI run was failing. On Windows, "
         "the harder question was whether both tracks kept the same time. In a short finished "
         f"recording, the loopback markers started {first_wav:.1f} and {last_wav:.1f} s later "
