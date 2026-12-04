@@ -178,6 +178,13 @@ def _private_config(request, tmp_path, _import_path_modules):
         private["MODELS_DIR"] = tmp_path / "private-models"
         private["HF_CACHE_DIR"] = tmp_path / "private-hf-cache"
     with pytest.MonkeyPatch.context() as mp:
+        if sys.platform == "win32":
+            from uuid import uuid4
+
+            from recandcc import windows_setup
+
+            prefix = "Local\\RecAndCC.Test." + uuid4().hex + "."
+            mp.setattr(windows_setup, "mutex_prefix", lambda _: prefix)
         for name, module in list(sys.modules.items()):
             if name.split(".")[0] != "recandcc":
                 continue

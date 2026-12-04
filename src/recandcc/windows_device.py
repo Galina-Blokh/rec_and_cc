@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -19,6 +20,17 @@ _verified: dict[str, str] = {}
 
 def _probe_child(path: str, compute: str, phase: Connection) -> None:
     """Exercise the same native loader as the parent, without receiving any session data."""
+    if sys.platform == "win32":
+        from .windows_setup import runtime_guard
+
+        guard = runtime_guard()
+    else:
+        guard = nullcontext()
+    with guard:
+        _exercise_cuda(path, compute, phase)
+
+
+def _exercise_cuda(path: str, compute: str, phase: Connection) -> None:
     import ctranslate2
     import numpy as np
 

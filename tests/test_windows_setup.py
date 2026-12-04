@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 
 from recandcc import cli, windows_setup
+from recandcc.windows_identity import current_user_sid, security_attributes
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="uses real Windows mutexes")
 
@@ -20,14 +21,15 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="uses real Windo
 def mutexes(monkeypatch):
     # This private namespace cannot block a running app or installer.
     identity = "test-" + uuid4().hex
-    monkeypatch.setattr(windows_setup, "current_user_sid", lambda: identity)
+    prefix = "Global\\RecAndCC." + identity + "."
+    monkeypatch.setattr(windows_setup, "mutex_prefix", lambda _: prefix)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.OpenMutexW.restype = wintypes.HANDLE
     kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.CreateMutexW.restype = wintypes.HANDLE
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    return kernel, f"Global\\RecAndCC.{identity}."
+    return kernel, prefix
 
 
 def test_runtime_handle_lives_only_as_long_as_command(mutexes):
@@ -57,3 +59,38 @@ def test_cli_refuses_command_during_setup(mutexes, monkeypatch, capsys):
         assert ctypes.get_last_error() == 2
     finally:
         kernel.CloseHandle(setup)
+
+
+def test_shares_running_mutex_with_only_synchronize_access(mutexes):
+    kernel, prefix = mutexes
+    with security_attributes(f"D:P(A;;0x00100000;;;{current_user_sid()})") as sa:
+        handle = kernel.CreateMutexW(sa, False, prefix + "Runtime")
+    assert handle
+    try:
+        with windows_setup.runtime_guard():
+            pass
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def test_denied_setup_mutex_and_wrong_kind_fail_closed(mutexes):
+    kernel, prefix = mutexes
+    with security_attributes("D:P(A;;GA;;;SY)") as sa:
+        restricted = kernel.CreateMutexW(sa, False, prefix + "Setup")
+    assert restricted
+    try:
+        with pytest.raises(windows_setup.SetupInProgress), windows_setup.runtime_guard():
+            pytest.fail("ran despite an inaccessible setup lock")
+    finally:
+        kernel.CloseHandle(restricted)
+    kernel.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateEventW.restype = wintypes.HANDLE
+    event = kernel.CreateEventW(None, False, False, prefix + "Setup")
+    assert event
+    try:
+        with pytest.raises(OSError) as error, windows_setup.runtime_guard():
+            pytest.fail("wrong kernel object must block execution")
+        assert error.value.winerror == 6
+        assert not kernel.OpenMutexW(0x00100000, False, prefix + "Runtime")
+    finally:
+        kernel.CloseHandle(event)

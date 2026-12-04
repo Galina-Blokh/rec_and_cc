@@ -44,6 +44,7 @@ from .models import (
     mark_writing,
 )
 from .windows_identity import current_user_sid as _current_user_sid
+from .windows_identity import security_attributes
 
 log = logging.getLogger(__name__)
 
@@ -114,38 +115,12 @@ def _win_mkdir_owner_only(path: Path) -> None:
     import ctypes
     from ctypes import wintypes
 
-    class SecurityAttributes(ctypes.Structure):
-        _fields_ = [
-            ("nLength", wintypes.DWORD),
-            ("lpSecurityDescriptor", ctypes.c_void_p),
-            ("bInheritHandle", wintypes.BOOL),
-        ]
-
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    adv = ctypes.WinDLL("advapi32", use_last_error=True)
     k32.CreateDirectoryW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p]
-    k32.LocalFree.argtypes = [ctypes.c_void_p]
-    adv.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-    ]
-    sd = ctypes.c_void_p()
-    if not adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        sddl,
-        1,
-        ctypes.byref(sd),
-        None,  # 1 = SDDL_REVISION_1
-    ):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        sa = SecurityAttributes(ctypes.sizeof(SecurityAttributes), sd, False)
-        if not k32.CreateDirectoryW(_win_long_path(path), ctypes.byref(sa)):
+    with security_attributes(sddl) as attributes:
+        if not k32.CreateDirectoryW(_win_long_path(path), attributes):
             err = ctypes.get_last_error()
             raise _exists_error(err, path) or ctypes.WinError(err)
-    finally:
-        k32.LocalFree(sd)
 
 
 def _volume_acl_support(path: Path) -> tuple[str, bool]:
