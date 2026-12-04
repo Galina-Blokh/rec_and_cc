@@ -120,6 +120,15 @@ def _wide(text: str) -> bytes:
     return (text.replace("\0", "�") + "\0").encode("utf-16-le", "replace")
 
 
+def fitting_points(points: int, client: tuple[int, int], available: tuple[int, int]) -> int:
+    """Keep the chosen font when it fits, or reduce it against the tighter dimension."""
+    width, height = client
+    if width <= 0 or height <= 0:
+        return points
+    free_width, free_height = available
+    return max(1, min(points, points * free_width // width, points * free_height // height))
+
+
 def dialog_template(shown: dict, font: str, points: int) -> bytes:
     """Pack Microsoft's DLGTEMPLATE / DLGITEMTEMPLATE, including DWORD alignment."""
     items = form_items(shown)
@@ -149,7 +158,10 @@ def saved_values(shown: dict, mode: int, model: int, folder: str, checked: set[C
     cleaned = folder.strip()
     if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] == '"':
         cleaned = cleaned[1:-1].strip()
-    validate_settings({"output_dir": cleaned})
+    try:
+        validate_settings({"output_dir": cleaned})
+    except RuntimeError as error:  # pathlib cannot resolve this ~user on the current machine
+        raise ValueError("output_dir must be an absolute path") from error
     # A case-only edit, a trailing backslash or a home alias must not overwrite a hand edit.
     if _path_key(cleaned) == _path_key(shown["output_dir"]):
         cleaned = shown["output_dir"]

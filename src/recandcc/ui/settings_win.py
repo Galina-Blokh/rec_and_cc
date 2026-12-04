@@ -22,7 +22,7 @@ from .settings_form import (
 if sys.platform != "win32":
     raise ImportError("Windows settings require Win32")
 
-from .settings_win_shell import bind, choose_folder, kernel, system_font, user
+from .settings_win_shell import bind, choose_folder, fit_dialog_font, kernel, system_font, user
 
 log = logging.getLogger(__name__)
 _DialogProc = ct.WINFUNCTYPE(wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
@@ -50,6 +50,7 @@ _check = bind(user, "CheckDlgButton", wt.BOOL, wt.HWND, ct.c_int, wt.UINT)
 _checked = bind(user, "IsDlgButtonChecked", wt.UINT, wt.HWND, ct.c_int)
 _enable = bind(user, "EnableWindow", wt.BOOL, wt.HWND, wt.BOOL)
 _last_popup = bind(user, "GetLastActivePopup", wt.HWND, wt.HWND)
+_get_window = bind(user, "GetWindow", wt.HWND, wt.HWND, wt.UINT)
 _foreground = bind(user, "SetForegroundWindow", wt.BOOL, wt.HWND)
 _iconic = bind(user, "IsIconic", wt.BOOL, wt.HWND)
 _show = bind(user, "ShowWindow", wt.BOOL, wt.HWND, ct.c_int)
@@ -59,6 +60,7 @@ _timer = bind(user, "SetTimer", wt.WPARAM, wt.HWND, wt.WPARAM, wt.UINT, ct.c_voi
 _dpi = bind(user, "SetThreadDpiAwarenessContext", wt.HANDLE, wt.HANDLE)
 _CONTROL = 0x8000 + 161  # private message; wParam identifies this dialog's lifetime
 _RAISE, _CANCEL = 1, 2
+_REFIT = 3  # private modal result before any controls are shown
 
 
 def _folder(hwnd: int) -> str:
@@ -102,9 +104,12 @@ class SettingsDialog:
         self._timeout_ms = max(1, round(timeout * 1000))
         previous = _dpi(-4)  # PER_MONITOR_AWARE_V2, only on this worker
         try:
-            template = ct.create_string_buffer(dialog_template(self.shown, *system_font()))
-            # No cross-thread owner: an open dialog cannot disable or stall the tray/captions.
-            status = _dialog(_instance(None), template, None, self._callback, 0)
+            face, self._points = system_font()
+            status = _REFIT
+            while status == _REFIT:
+                template = ct.create_string_buffer(dialog_template(self.shown, face, self._points))
+                # No cross-thread owner: the dialog cannot disable or stall the tray/captions.
+                status = _dialog(_instance(None), template, None, self._callback, 0)
             if status == -1 or not self._presented or self._failed:
                 raise OSError("Windows could not complete the settings dialog")
             return self._result
@@ -133,6 +138,11 @@ class SettingsDialog:
             if cancelled:
                 self._presented = True
                 _end(hwnd, Control.CANCEL)
+                return 1
+            fitted = fit_dialog_font(hwnd, self._points)
+            if fitted < self._points:
+                self._points = fitted
+                _end(hwnd, _REFIT)
                 return 1
             modes = [key for key, _ in MODES]
             _choices(
@@ -220,4 +230,9 @@ class SettingsDialog:
 
     def _active_popup(self, hwnd: int) -> int:
         owner = self._nested or hwnd
-        return _last_popup(owner) or owner
+        enabled = _get_window(owner, 6)  # GW_ENABLEDPOPUP finds an owned picker notice
+        if enabled and enabled != owner:
+            return enabled
+        # GetLastActivePopup requires the unowned top-level dialog.
+        popup = _last_popup(hwnd)
+        return popup if popup and popup != hwnd else owner
