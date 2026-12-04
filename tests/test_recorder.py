@@ -91,12 +91,13 @@ def test_startup_clock_keeps_both_wavs_and_listeners_aligned(cfg, delay, has_clo
     timeline[[SAMPLE_RATE, 3 * SAMPLE_RATE]] = 0.5
     loopback, mic = ManualSource(), ManualSource()
     loopback.supplies_capture_clock = has_clock
-    loopback.timeline_start = 10.0
-    mic.timeline_start = 10.0 + delay / SAMPLE_RATE
     rec = Recorder(cfg, system_factory=lambda: loopback, mic_factory=lambda: mic, clock=lambda: 10)
     live, replay = [], []
     rec.add_listener(lambda tr, start, _block: live.append((tr, start)))
     session = rec.start(TriggerKind.CALL)
+    origin = loopback.timeline_origin or 10.0
+    loopback.timeline_start = origin
+    mic.timeline_start = origin + delay / SAMPLE_RATE
     mic.deliver(timeline[delay:])  # loopback produces its first silence-fill block later
     loopback.deliver(timeline[: SAMPLE_RATE // 2])
     loopback.deliver(timeline[SAMPLE_RATE // 2 :])

@@ -145,6 +145,11 @@ class MicSource(AudioSource):
                 stream.close()
                 raise
             self._stream = stream
+            if measure_start:
+                try:
+                    log.info("Mic reported input latency: %.3f s", stream.latency)
+                except (AttributeError, OSError, RuntimeError, ValueError):
+                    log.debug("Mic input latency unavailable")
             log.info("mic started (device=%s, rate=%.0f)", self.device, rate)
 
     def stop(self) -> None:

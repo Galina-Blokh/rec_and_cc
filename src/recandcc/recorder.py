@@ -320,7 +320,7 @@ SourceFactory = Callable[[], AudioSource]
 # Called with no argument (all system audio) or with an AppTarget (only that app's audio).
 SystemSourceFactory = Callable[..., AudioSource]
 # listener(track, start_frame, frames): ``start_frame`` is the sample index of frames[0] in the
-# track's timeline (= in its WAV), so a mic track that joined mid-session starts at its padding.
+# track's WAV, including leading silence for a late device start or a mid-session join.
 FrameListener = Callable[[Track, int, np.ndarray], None]
 # Captured audio kept per track to replay to a listener added after the session started.
 REPLAY_SECONDS = 10.0
@@ -433,7 +433,7 @@ class _TrackWriter:
                 first_sample = self.source.timeline_start
                 if first_sample is not None:
                     lead = round((first_sample - self.source.timeline_origin) * SAMPLE_RATE)
-                    self.pad_silence(max(0, lead))
+                    self._pad_locked(max(0, lead))
             start = self.frames_received
             self.frames_received += block.size
             self._recent.append((start, block))
@@ -480,9 +480,11 @@ class _TrackWriter:
             self._listeners = tuple(c for c in self._listeners if c is not cb)
 
     def pad_silence(self, frames: int) -> None:
-        """Queue zeros before source startup or under the first block's existing tap lock.
-        Listeners are not sent the zeros: the first captured block's ``start_frame`` already
-        includes the padding."""
+        """Keep WAV and listener offsets together when adding silence during a device change."""
+        with self._tap_lock:
+            self._pad_locked(frames)
+
+    def _pad_locked(self, frames: int) -> None:
         self.frames_received += frames
         self._padding += frames
         if frames:
@@ -810,7 +812,8 @@ class Recorder:
             src = factory()
             w = _TrackWriter(track, path, src, self)
             if start_clock and getattr(src, "supplies_capture_clock", False):
-                align_to = self.clock()
+                # Native first-block stamps and the origin must use the same clock.
+                align_to = time.monotonic()
             src.timeline_origin = align_to
             # A room source knows its pre-roll (a low outside sensitivity widens it).
             src_preroll = getattr(src, "preroll_s", None)

@@ -35,8 +35,8 @@ All notable changes to RecAndCC are documented here. The format is based on
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
 ### Fixed
-- Windows dual-track recordings account for the microphone opening after system capture.
-  The WAV and live-caption timelines retain that initial delay.
+- Windows dual-track recordings and live captions share one timeline. When the microphone
+  opens later, `me.wav` begins with the matching duration of silence (#224).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"

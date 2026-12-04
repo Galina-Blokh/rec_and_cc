@@ -175,6 +175,37 @@ def test_silence_gaps_are_zero_filled(pa, monkeypatch):
     assert out.size == SAMPLE_RATE and out.dtype == np.float32 and not out.any()
 
 
+def test_loopback_does_not_write_silence_while_device_is_opening(pa, monkeypatch):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    polls = threading.Condition()
+    observed = []
+    queue_type = system_win.queue.Queue
+
+    class ObservedQueue(queue_type):
+        def get(self, *args, **kwargs):
+            with polls:
+                observed.append(None)
+                polls.notify_all()
+            return super().get(*args, **kwargs)
+
+    monkeypatch.setattr(system_win.queue, "Queue", ObservedQueue)
+    original_open = FakePyAudio.open
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+
+    def delayed_open(handle, **kwargs):
+        clock.now += 2.0
+        with polls:
+            assert polls.wait_for(lambda: len(observed) >= 3, 5)
+        assert sink.total == 0
+        return original_open(handle, **kwargs)
+
+    monkeypatch.setattr(FakePyAudio, "open", delayed_open)
+    src.start(sink)
+    src.stop()
+
+
 def test_loopback_first_data_padding_is_counted_once(pa, monkeypatch):
     clock = StepClock()
     caller = threading.current_thread()
@@ -229,10 +260,11 @@ def test_first_data_after_startup_silence_keeps_all_pcm(
         src.stop()
 
 
-def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch):
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch, platform):
     sd = MagicMock()
     monkeypatch.setitem(sys.modules, "sounddevice", sd)
-    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform=platform))
     clock = iter([12.1])  # reading the clock again would exhaust it
     monkeypatch.setattr(mic, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
     src = mic.MicSource()
@@ -243,7 +275,7 @@ def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch):
         frames = np.zeros((SAMPLE_RATE // 10, 1), dtype=np.float32)
         callback(frames, len(frames), None, None)
         callback(frames, len(frames), None, None)
-        assert src.timeline_start == pytest.approx(12.0)
+        assert src.timeline_start == (pytest.approx(12.0) if platform == "win32" else None)
     finally:
         src.stop()
 

@@ -1,6 +1,6 @@
 """Windows system-audio capture: WASAPI loopback of the default output via PyAudioWPatch.
 
-UNTESTED (written without access to a Windows machine).
+Default-device capture verified with synthetic playback on Windows 11 Pro.
 
 WASAPI loopback delivers *no packets* while nothing is playing. To keep others.wav
 time-aligned with me.wav, the worker thread inserts zeros whenever the stream has
@@ -161,6 +161,14 @@ class WinLoopbackSource(AudioSource):
                 self._stream.start_stream()
                 stream_started = True
                 self._pa = pa
+                if align:
+                    try:
+                        log.info(
+                            "WASAPI reported input latency: %.3f s",
+                            self._stream.get_input_latency(),
+                        )
+                    except (AttributeError, OSError, RuntimeError, ValueError):
+                        log.debug("WASAPI input latency unavailable")
                 log.info("loopback started: %s (%d ch, %d Hz)", dev["name"], channels, rate)
             except Exception:
                 self._q.put(None)
