@@ -594,6 +594,11 @@ On the tested laptop, automatic Whisper selection failed on its first inference 
 Ctrl+Shift+R is the default Windows recording shortcut. The default at tested revision `3d8734a5012d` was Ctrl+Alt+R. [Shortcut change](https://github.com/Galina-Blokh/rec_and_cc/pull/221).
 See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware) for the tests and speaker-model download repair.
 
+Developers can build an unsigned x64 installer for controlled testing. The staged
+Windows application opened the tray and transcribed English, Russian and Hebrew on the
+development laptop. Clean install and production signing are tracked separately.
+[Installer build and acceptance](docs/windows-installer.md) · [Windows test results](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7421361952).
+
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc
 uv sync
