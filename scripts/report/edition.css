@@ -1,11 +1,68 @@
-/* The document supplies its own colours. Let chart data scroll inside each card on phones. */
-.edition-gallery .edition-plot-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+:root {
+  --edition-paper: #faf9f3;
+  --edition-ink: #182b24;
+  --edition-muted: #43594d;
+  --edition-leaf: #135a40;
+  --edition-alt: #874718;
+  --edition-rule: #c5cfc2;
+  --edition-highlight: #e0edc2;
+  --edition-card: #fffef9;
 }
-.edition-gallery .edition-plot { min-width: 0; }
-.edition-gallery .plot, .edition-gallery details { overflow-x: auto; }
-.edition-gallery .plot svg { height: auto; width: 100%; min-width: 560px; max-width: none; }
-.edition-gallery :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --edition-paper: #15231d; --edition-ink: #edf1df; --edition-muted: #bac9b9;
+    --edition-leaf: #a2deae; --edition-alt: #efb77f; --edition-rule: #506457; --edition-highlight: #334d36;
+    --edition-card: #1c2b23;
+  }
+}
+:root[data-theme="dark"] {
+  --edition-paper: #15231d; --edition-ink: #edf1df; --edition-muted: #bac9b9;
+  --edition-leaf: #a2deae; --edition-alt: #efb77f; --edition-rule: #506457; --edition-highlight: #334d36;
+  --edition-card: #1c2b23;
+}
+header.edition-cover, .edition-dashboard {
+  color: var(--edition-ink); background: var(--edition-paper);
+  border: 1px solid var(--edition-rule); border-radius: 10px;
+  padding: clamp(1rem, 3vw, 2.1rem);
+}
+.edition-cover h1, .edition-dashboard h2, .edition-dashboard h3 {
+  font-family: "Baskervville", Georgia, serif; color: var(--edition-ink);
+  letter-spacing: -.025em; font-weight: 600;
+}
+.edition-cover h1 { font-size: clamp(2.35rem, 6vw, 4.5rem); line-height: 1; margin: .12em 0 .28em; }
+.edition-cover .sub, .edition-cover .meta, .edition-dashboard .lede { color: var(--edition-muted); }
+.edition-dashboard a, .edition-cover a { color: var(--edition-leaf); }
+.edition-dashboard :focus-visible, .edition-cover :focus-visible {
+  outline: 3px solid var(--edition-leaf); outline-offset: 3px;
+}
+.edition-dashboard .kpis { margin: 1rem 0 1.25rem; }
+.edition-dashboard .kpi, .edition-dashboard figure {
+  border-color: var(--edition-rule); background: var(--edition-card); color: var(--edition-ink);
+}
+.edition-dashboard .kpi .v { color: var(--edition-leaf); }
+.edition-dashboard figure { margin-block: 1.1rem; min-width: 0; }
+.edition-dashboard figure svg { max-width: 100%; height: auto; display: block; }
+.edition-dashboard figcaption { color: var(--edition-ink); line-height: 1.45; }
+.edition-dashboard details { overflow-x: auto; }
+.edition-dashboard summary { color: var(--edition-leaf); cursor: pointer; padding: .4em .25em; }
+.edition-dashboard table { font-variant-numeric: tabular-nums; }
+.edition-dashboard #plot-findings { border-left: 4px solid var(--edition-leaf); padding-left: 1rem; }
+.edition-dashboard #project-plots { scroll-margin-top: 1rem; }
+.edition-history { border-top: 1px solid var(--edition-rule); color: var(--muted); padding-top: .7em; }
 #sources code { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .edition-dashboard { padding: .75rem; }
+  .edition-dashboard .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .edition-dashboard figure { max-width: 100%; }
+}
+
+.edition-gallery .edition-plot-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.edition-gallery .edition-plot-grid figure { margin: 0; padding: .8rem; }
+.edition-gallery svg { width: 100%; height: auto; color: var(--edition-ink); }
+.edition-gallery .plot { overflow-x: auto; }
+.edition-gallery .plot svg { min-width: 560px; max-width: none; }
+.edition-gallery svg text { fill: currentColor; font-family: inherit; }
+.edition-gallery .gallery-caption, .edition-gallery .edition-findings { color: var(--edition-ink); }
+.edition-gallery details summary { font-weight: 600; }
+.edition-gallery table { color: var(--edition-ink); background: var(--edition-card); }
+.edition-gallery th, .edition-gallery td { border-color: var(--edition-rule); }
