@@ -23,6 +23,7 @@ the numbers in them come from the commits and docs they link to (measured on an 
 | [0012](0012-per-app-system-audio-tap.md) | Optional per-app system-audio tap that follows the trigger app | Accepted |
 | [0013](0013-adaptive-speaker-count.md) | Adaptive speaker count (silhouette) instead of a fixed clustering threshold | Accepted |
 | [0014](0014-overlap-aware-segmentation.md) | Overlap-aware segmentation (pyannote segmentation-3.0) before the speaker embeddings | Accepted |
+| [0015](0015-windows-runtime.md) | Relocatable Windows x64 Python runtime and installer layout | Proposed |
 
 ## Adding an ADR
 
