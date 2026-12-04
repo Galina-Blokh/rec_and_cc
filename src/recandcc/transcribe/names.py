@@ -84,6 +84,7 @@ def _apply(
     since: int | None,
 ) -> dict[str, str]:
     with voices.NAMING_LOCK, voices.store_lock() if sync_voices else nullcontext():
+        directory = SessionInfo.locate(directory)
         session = SessionInfo.load(directory)
         data = json.loads((directory / JSON_NAME).read_text(encoding="utf-8"))
         segments = [Segment(**s) for s in data["segments"]]

@@ -413,7 +413,9 @@ def test_relabel_never_overwrites_names_even_after_a_forget(tmp_path, monkeypatc
 def test_prune_does_not_hold_the_file_lock_while_checking_folders(tmp_path, monkeypatch):
     held = []
     monkeypatch.setattr(
-        voices, "_deleted", lambda d: held.append(voices._depth(voices.VOICES_DIR)) or True
+        voices,
+        "_deleted",
+        lambda d, session_id: held.append(voices._depth(voices.VOICES_DIR)) or True,
     )
     voices.write_session_voices(make_session(tmp_path), {"Speaker 1": ANNA})
     assert voices.prune_session_voices() == 1

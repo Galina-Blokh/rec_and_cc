@@ -669,8 +669,23 @@ class Recorder:
         slug = slugify(app, default=str(kind))
         base = f"{now.strftime('%H%M%S')}_{slug}"
         d = day / base
+        # A summarized session from a repeated wall-clock second can have moved, but its
+        # id still owns its voice data. Read metadata only for this minute's topic folders.
+        occupied: set[str | None] = set()
+        try:
+            occupied = {ident for _, ident in SessionInfo.topic_siblings(day, now.strftime("%H%M"))}
+        except FileNotFoundError:
+            pass  # first recording today
+        except OSError:
+            occupied.add(None)  # an unreadable listing must not prevent recording
+        # An unreadable candidate could own the original id. Use a unique suffix in that case.
+        if None in occupied:
+            from uuid import uuid4
+
+            base = f"{base}-{uuid4().hex[:12]}"
+            d = day / base
         n = 2
-        while d.exists():
+        while d.exists() or f"{day.name}_{d.name}" in occupied:
             d = day / f"{base}-{n}"
             n += 1
         # Recordings and transcripts are private: owner-only folders (0700 / owner-only DACL)
