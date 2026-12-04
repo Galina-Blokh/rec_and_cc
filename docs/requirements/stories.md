@@ -26,7 +26,7 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); native tray mode selection and Quit checked |
+| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); native tray mode selection, Quit and array-fed CPU live transcription checked |
 | US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
@@ -37,7 +37,7 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-27 | Meeting summaries and action items | 🟡 opt-in, Apple silicon (MLX) and Windows/Linux (CPU, ONNX Runtime); no quality evaluation yet (#4) |
 | US-22 | Room listening (opt-in) | 🟡 locked screen, CPU and battery not measured (#2) |
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
-| US-28 | Browse past meetings | 🟡 Windows window untested on Windows hardware (none available) |
+| US-28 | Browse past meetings | 🟡 Windows window verification tracked in #5 |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
 | US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, no hardware check (#6) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
@@ -217,7 +217,11 @@ while I decide.*
 - **Verified on Windows 11:** a native tray popup remained usable across a mode change.
   Selecting Auto persisted the setting, and Quit released the app's run lock.
 - **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
-- **Pending:** completion of the hardware checks in #5, per-app capture and an installer.
+- **Then** CPU live transcription emits Windows SAPI fixture caption callbacks before Stop and writes
+  final speaker-labelled outputs. The English case passed on Windows 11; the English/Russian
+  case requires a Russian desktop voice.
+- **Pending:** physical capture, GUI and login acceptance in #5. Per-app capture and packaging
+  are separate proposals.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the

@@ -50,6 +50,8 @@ acceptance criteria.
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
 - [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
       The native tray popup, mode selection and Quit have been exercised on Windows 11.
+      The array-fed English CPU live-transcription test passed on Windows 11 x64 using int8.
+      The bilingual SAPI case needs a Russian desktop voice.
       Hardware verification continues. Per-app capture, installer and signing remain open.
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
       right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
