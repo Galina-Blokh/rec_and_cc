@@ -438,15 +438,20 @@ def cmd_config(args) -> int:
     from .cloudsync import cloud_sync_provider, network_volume, network_warning_text, warning_text
 
     cfg = load_config()  # creates the default file on first run
-    print(f"# {CONFIG_PATH}\n")
-    print(CONFIG_PATH.read_text(encoding="utf-8"))
-    print(f"# logs: {LOG_FILE}")
+    lines = [f"# {CONFIG_PATH}\n", CONFIG_PATH.read_text(encoding="utf-8"), f"# logs: {LOG_FILE}"]
     provider = cloud_sync_provider(cfg.output_dir)
     if provider:
-        print(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
+        lines.append(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
     kind = network_volume(cfg.output_dir)
     if isinstance(kind, str):
-        print(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
+        lines.append(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
+    output = "\n".join(lines)
+    # A redirected Windows pipe uses the ANSI code page even when the console is Unicode.
+    if sys.platform == "win32" and not sys.stdout.isatty() and hasattr(sys.stdout, "buffer"):
+        sys.stdout.flush()
+        sys.stdout.buffer.write((output + "\n").replace("\n", "\r\n").encode("utf-8"))
+    else:
+        print(output)
     return 0
 
 
