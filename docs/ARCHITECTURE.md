@@ -172,6 +172,10 @@ System-audio permission status/request uses the TCC SPI (`TCCAccessPreflight` /
 `TCCAccessRequest`, loaded with `dlopen`). If that SPI is missing, the helper falls back to
 starting a tap, which triggers the system prompt.
 
+Windows recording prompts share the captions thread's long-lived Tk interpreter. Tray events
+enqueue a prompt with its engine ID. Closing the prompt destroys only its Toplevel and
+cancels its timer; captions and the recording continue on the same interpreter.
+
 ### Global shortcut without extra permissions
 NSEvent global monitors, CGEventTaps and pynput see every keystroke, so macOS requires
 Accessibility / Input Monitoring for them. Carbon's `RegisterEventHotKey` only delivers the

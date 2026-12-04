@@ -4,8 +4,8 @@ pystray runs its own message loop in ``icon.run()``; a poll thread drains
 ``Controller.events`` every 0.5 s and updates the icon image/tooltip and menu
 (``icon.update_menu()``), which pystray's win32 backend supports from other threads.
 Record prompts: a tray notification plus a small always-on-top tkinter window with
-Record / Always / Ignore buttons (own Tk root on its own thread, auto-closes after
-``ask_timeout_s``), and the "Record now" menu item while a prompt is pending.
+Keep / Always / Discard buttons (on the captions Tk thread, auto-closes after
+``ask_timeout_s``). Dismissing the dialog leaves the configured timeout action in effect.
 Live captions: ``TkCaptions``, a topmost tkinter window on its own Tk thread, fed through a
 queue from the ``live_start`` / ``live`` / ``live_end`` events (UNTESTED as well).
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
@@ -124,22 +124,32 @@ class TkCaptions:
 
     def __init__(self):
         self._q: queue.Queue = queue.Queue()
+        self._start_lock = threading.Lock()
+        self._failed = False
         self._thread: threading.Thread | None = None
 
     def post(self, *cmd) -> None:
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._run, daemon=True, name="captions-tk")
-            self._thread.start()
-        self._q.put(cmd)
+        with self._start_lock:
+            if self._failed:
+                return
+            self._q.put_nowait(cmd)
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, daemon=True, name="captions-tk")
+                self._thread.start()
 
     def _run(self) -> None:
         try:
             import tkinter as tk
             from tkinter import font as tkfont
+
+            root = tk.Tk()
         except Exception:
-            log.info("tkinter unavailable; no live captions window")
+            log.info("Tk unavailable; Windows captions and recording prompt disabled")
+            with self._start_lock:
+                self._failed = True
+                while not self._q.empty():
+                    self._q.get_nowait()
             return
-        root = tk.Tk()
         root.withdraw()
         win = tk.Toplevel(root)
         win.withdraw()
@@ -264,6 +274,9 @@ class TkCaptions:
                         st.update(title=cmd[1] or "", started=time.monotonic(), ended=None)
                         render(True)
                         set_visible(bool(cmd[2]))
+                    elif op == "prompt":
+                        _, show_prompt, app, kind, prompt_id = cmd
+                        show_prompt(root, app, kind, prompt_id)
                     elif op == "append":
                         if buf.add(cmd[1]):
                             render()
@@ -625,7 +638,6 @@ class TrayApp:
         self.cfg = ctrl.cfg
         self._stop = threading.Event()
         self._last_look = None
-        self._prompt_windows: dict[int | None, object] = {}
         self.captions = TkCaptions()
         self.search = TkSearch(ctrl.search_async)
         self.notes = TkNotes(ctrl)
@@ -1000,9 +1012,7 @@ class TrayApp:
             if ev[0] == "prompt":
                 _, app, kind, pid = ev
                 self._notify(*prompt_notice(app, kind))
-                threading.Thread(
-                    target=self._prompt_window, args=(app, kind, pid), daemon=True
-                ).start()
+                self.captions.post("prompt", self._prompt_window, app, kind, pid)
             elif ev[0] == "notice":
                 self._notify(ev[1], ev[2])
             elif ev[0] == "live_start":
@@ -1068,12 +1078,13 @@ class TrayApp:
     def _answer(self, prompt_id, choice: str) -> None:
         self.ctrl.engine.respond(choice, prompt_id)
 
-    def _prompt_window(self, app: str, kind: TriggerKind, prompt_id) -> None:
-        try:
-            import tkinter as tk
-        except Exception:
-            return  # tray menu "Record now" still works
-        root = tk.Tk()
+    def _prompt_window(self, parent, app: str, kind: TriggerKind, prompt_id) -> None:
+        import tkinter as tk
+
+        if prompt_id is None or self.ctrl.engine.state.prompt_id != prompt_id:
+            return
+        root = tk.Toplevel(parent)
+        timer = None
         root.title("RecAndCC")
         root.attributes("-topmost", True)
         root.resizable(False, False)
@@ -1087,9 +1098,18 @@ class TrayApp:
         row = tk.Frame(root, pady=8)
         row.pack()
 
+        def close():
+            nonlocal timer
+            if timer is not None:
+                root.after_cancel(timer)
+                timer = None
+            root.destroy()
+
         def choose(c):
             self._answer(prompt_id, c)
-            root.destroy()
+            close()
+
+        root.protocol("WM_DELETE_WINDOW", close)
 
         for label, c in PROMPT_BUTTONS:
             tk.Button(row, text=label, width=10, command=lambda c=c: choose(c)).pack(
@@ -1098,14 +1118,15 @@ class TrayApp:
         deadline = time.monotonic() + max(5, self.cfg.detection.ask_timeout_s)
 
         def check():
+            nonlocal timer
+            timer = None
             st = self.ctrl.engine.state
             if time.monotonic() > deadline or st.prompt_id != prompt_id:
-                root.destroy()
+                close()
             else:
-                root.after(500, check)
+                timer = root.after(500, check)
 
-        root.after(500, check)
-        root.mainloop()
+        timer = root.after(500, check)
 
     def _onboard(self) -> None:
         # Windows has no TCC-style prompts; just point at the privacy settings if needed.
