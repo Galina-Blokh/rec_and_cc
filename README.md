@@ -562,9 +562,10 @@ Windows, delete the folders listed in the table above.
 
 RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified Chrome
 media detection, microphone capture and default-output WASAPI loopback. Windows records
-the full default output. In the baseline WAVs, matching tones were 0.4–0.5 s apart (target 0.25 s).
-In a 613-second recording with the proposed startup and resume fixes, the system tone led the microphone
-by 100 ms at both ends of a ten-minute interval (20 ms measurement resolution).
+the full default output. Matching tones in the baseline WAVs were 0.4–0.5 s apart. [Alignment target of 0.25 s](https://github.com/Galina-Blokh/rec_and_cc/issues/224).
+In a 613-second recording on a combined candidate of the startup and resume fixes, the system tone led the
+microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
+final capture source, the system tone led the microphone by 80 and 100 ms (20 ms bins).
 Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 [The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep.

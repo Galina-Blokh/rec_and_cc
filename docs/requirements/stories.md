@@ -11,7 +11,7 @@ The [Windows hardware evaluation](../EVALUATION.md#windows-11-hardware) covers d
 transcription, native menus and the remaining Windows checks. CPU speed was not benchmarked.
 In the baseline manual two-track recording (US-05/08), Me and Others missed the 0.25 s alignment target.
 The media-to-call upgrade was exercised separately, without a timing measurement.
-Across ten minutes the baseline source streams gained 0.303 s of offset. With the proposed fixes, two markers 600 seconds apart each measured a 100 ms offset in the final WAVs (20 ms resolution). [Timing evidence](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+Across ten minutes the baseline source streams gained 0.303 s of offset. In the combined candidate's final WAVs, Others led Me by 100 ms at both markers 600 seconds apart (20 ms bins). A short check on the final capture source measured leads of 80 and 100 ms. [Timing evidence](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 | ID | Story | Status |
 |---|---|---|
@@ -663,4 +663,4 @@ leaves this computer.* (#177)
   resumes waiting summaries using the current choice.
 - **When** Local is selected, **then** it applies immediately for new summary work, an older cloud
   dialog cannot override it, and a failed settings save never silently restores cloud summaries.
-- **Not yet:** a Windows hardware check of the tray’s opt-in cloud actions and a quality evaluation on real meetings (#4).
+- **Not yet:** a Windows hardware check of the tray's opt-in cloud actions and a quality evaluation on real meetings (#4).
