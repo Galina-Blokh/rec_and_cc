@@ -220,10 +220,30 @@ if ((Get-FileHash .report/edition/report.html).Hash -ne (Get-FileHash docs/repor
 }
 ```
 
-The private release record binds the raw file's SHA-256 and collection time, positive
-API call count and matching remote-before, remote-after and local origin/main commits.
-The generated manifest records the hashes of the private release record, original archive,
-standalone HTML and wrapper-stripped fragment. Keep the source JSON and API cache private.
+**Collect a new snapshot.** Use the authenticated GitHub CLI for this online step.
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$before = ((git ls-remote origin refs/heads/main) -split "\s+")[0]
+uv run python scripts/report/collect.py --cache .report/cache --out .report/data.json
+if ($LASTEXITCODE) { throw "GitHub collection failed" }
+$after = ((git ls-remote origin refs/heads/main) -split "\s+")[0]
+$ledger = git rev-parse origin/main
+if (!$before -or $before -ne $after -or $after -ne $ledger) { throw "Collect again with stable main" }
+$data = Get-Content -Raw -Encoding utf8 .report/data.json | ConvertFrom-Json
+$record = @{ record_sha256 = (Get-FileHash .report/data.json).Hash.ToLowerInvariant()
+    github_calls = $data.sources.github_calls; captured_at = $data.generated_at
+    ledger_sha = $ledger; remote_before = $before; remote_after = $after }
+[IO.File]::WriteAllText("$PWD/.report/release.json", ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+uv run python scripts/report/edition.py --data .report/data.json --release .report/release.json --out-dir .report/edition
+```
+
+Use the generated `report.html` for the offline documentation copy and `artifact.html` for
+a host that supplies its own HTML wrapper. Verify their SHA-256 values against the adjacent
+manifest. Open the standalone file offline, check the plot tables with the keyboard and try
+the appendix filters at desktop and phone widths. The December cost estimate is unavailable
+because the collecting clone had no matching saved sessions. Keep raw inputs, API caches and
+the release metadata private.
 
 ## Third-party licences (transcript export)
 
