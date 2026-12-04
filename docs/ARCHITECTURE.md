@@ -35,7 +35,7 @@ across platforms.
 | `models.py` | Shared types: `Mode`, `Track`, `TriggerKind`, `AudioProcess`, `Segment`, `SessionInfo`, `SAMPLE_RATE` |
 | `config.py` | Dataclass config ⇄ TOML, defaults and app lists, platform paths |
 | `detect/` | `ActivityMonitor`: which processes are doing audio input/output right now. `mac.py` (Core Audio process objects via helper), `win.py` (pycaw sessions + registry mic-in-use). `room.py`: opt-in room listening (mic + Silero VAD → "room speech active") |
-| `capture/` | `AudioSource`: produces float32 mono 16 kHz frames. `mic.py` (sounddevice), `system_mac.py` (process tap via helper), `system_win.py` (WASAPI loopback) |
+| `capture/` | `AudioSource`: produces float32 mono 16 kHz frames. `mic.py` (sounddevice), `system_mac.py` (process tap via helper), `system_win.py` (endpoint loopback), `system_win_app.py` (process-tree loopback) |
 | `recorder.py` | One session: sources → queues → WAV writer threads, live levels, silence tracking, frame tap for live transcription |
 | `engine.py` | Detection state machine: classify apps, debounce, ask/auto/off, stop conditions |
 | `sensitivity.py` | Pure functions: the outside/inside sensitivity settings and their presets → effective trigger thresholds |
@@ -103,6 +103,7 @@ This affects only the Settings window and preserves the selected Windows font fa
 |---|---|---|
 | Windows process-loopback reader (MTA) | Verifies and pins the root, activates the client, copies and releases native packets. A full queue ends that attempt. A verified replacement can resume after a 0.25–2 s retry delay. | Bounded 512-item packet queue |
 | Windows process-loopback converter | Places packets on the recording clock and fills missing intervals with silence. Stop waits up to 3 s for the reader and 2 s for the converter. | Recorder frame callback |
+| Windows process scope check (short-lived MTA) | Validates whether an additional app belongs to the existing tree. | The engine waits up to 1 s for the result. |
 | `rcc-audiotap capture` (process) | Core Audio IO proc → copy → conversion queue → stdout; silence-filler timer | pipe (raw f32le) |
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |

@@ -43,3 +43,15 @@ def pin_process(root):
         yield ended
     finally:
         _close(handle)
+
+
+def includes_process(root, candidate) -> bool:
+    """Check a second app without widening or reopening the existing native tree."""
+    if root == candidate:
+        return True
+    import psutil
+
+    with pin_process(candidate) as ended:
+        ancestors = psutil.Process(candidate.pid).parents()
+        included = any(p.pid == root.pid and p.create_time() == root.birth for p in ancestors)
+        return included and not ended()

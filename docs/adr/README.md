@@ -24,6 +24,7 @@ the numbers in them come from the commits and docs they link to (measured on an 
 | [0013](0013-adaptive-speaker-count.md) | Adaptive speaker count (silhouette) instead of a fixed clustering threshold | Accepted |
 | [0014](0014-overlap-aware-segmentation.md) | Overlap-aware segmentation (pyannote segmentation-3.0) before the speaker embeddings | Accepted |
 | [0015](0015-windows-runtime.md) | Relocatable Windows x64 Python runtime and installer layout | Proposed |
+| [0016](0016-windows-process-loopback.md) | Capture an identified application process tree on Windows | Accepted |
 
 ## Adding an ADR
 

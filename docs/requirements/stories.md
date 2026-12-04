@@ -130,6 +130,11 @@ while I decide.*
   call joining a media session adds the call app. Manual sessions, FaceTime, an app without
   an audio process, an outdated helper or a failing per-app tap record all system audio
   instead, and session.json records which scope was used.
+- **Given** app scope on Windows 11, **when** a single trigger process tree can be
+  verified, **then** its descendants are included and unrelated renderers are excluded.
+  A lost target stays silent until a matching active tree is verified. The tray reports
+  fallback at startup or when a second independent call joins a media session. The
+  session records `all`, `app`, `all→app` or `app→all` according to the source used.
 
 ### US-09 English and Russian detected automatically
 - **Given** `languages = ["en", "ru"]`, **then** each speech region gets its own language,

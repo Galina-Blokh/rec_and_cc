@@ -63,7 +63,7 @@ audio only once it is saved.
 | `ask_timeout_s` | `30.0` | The "Keep it?" pop-up closes after this |
 | `ask_timeout_action` | `"record"` | What an unanswered pop-up means: `record` keeps the recording (nothing is lost if you're away), `ignore` discards it. A stop from the menu or the hotkey always keeps the recording, whatever this is. In Ask mode recording always starts right away; the pop-up only decides whether to keep it |
 | `record_mic` | `"calls"` | `always` · `calls` (calls and manual recordings only) · `never` |
-| `system_audio_scope` | `"all"` | What the `Others` track records. `all`: everything the Mac plays. `app` (macOS): only the app that triggered the session, including helper processes it starts later; a call joining a video session adds the call app. A room session has no app to follow and records `all` until a call joins it; from then on `Others` records only the call app (the moment of the switch is silence; `session.json` notes `all→app`). If the call app has no audio process yet, the room session keeps recording `all`. Manual sessions, apps with no audio process yet, an outdated `bin/rcc-audiotap` and FaceTime (its calls play through the `avconferenced` daemon) record `all`, with a warning in the log; `session.json` notes the scope actually used ([ADR 0012](adr/0012-per-app-system-audio-tap.md)) |
+| `system_audio_scope` | `"all"` | What the `Others` track records. `all`: all system audio (the default output device on Windows). `app` on Windows 11: a verified application process tree, as described below. `app` on macOS: only the app that triggered the session, including helper processes it starts later; a call joining a video session adds the call app. A room session has no app to follow and records `all` until a call joins it; from then on `Others` records only the call app (the moment of the switch is silence; `session.json` notes `all→app`). If the call app has no audio process yet, the room session keeps recording `all`. Manual sessions, apps with no audio process yet, an outdated `bin/rcc-audiotap` and FaceTime (its calls play through the `avconferenced` daemon) record `all`, with a warning in the log; `session.json` notes the scope actually used ([ADR 0012](adr/0012-per-app-system-audio-tap.md)) |
 | `room_listening` | `false` | Opt-in **room listening**: while nothing records, keep the mic open and start a `room` session when people talk near the laptop. Menu: **Listen for conversations in the room**. macOS shows the orange mic indicator the whole time. Only when no app is doing audio and no other app uses the mic; a call that starts during a room session turns it into a call session. Needs `mode` other than `off` and `record_mic` other than `never`. Ask/Auto apply as for apps; override with `app_modes = {"@room" = "auto"}` |
 | `room_speech_s` | `6.0` | Room listening starts a session once speech totals this many seconds … (must be positive: zero, negative or non-numbers fall back to the default with a warning) |
 | `room_window_s` | `15.0` | … within this sliding window, so a short remark doesn't start one. A `room_speech_s` longer than this is clamped to it when used (with a warning in the log; the file keeps your value). With `outside_sensitivity` set the window widens instead. Must be positive, like `room_speech_s` |
@@ -85,6 +85,20 @@ Classification order: ignore → call → media → unknown. An unknown app usin
 as a call, and an unknown app that only plays audio counts as media. A media app (a browser)
 using the mic is treated as a call (Google Meet). The global `mode = "off"` overrides all
 `app_modes`.
+
+### Windows application audio
+
+Set `detection.system_audio_scope = "app"` on Windows 11 (build 22000 or newer) to
+capture a verified triggering application's process tree. The Windows API follows this tree across render endpoints. These tests used one physical endpoint.
+This includes other tabs in that browser tree and programs launched as descendants
+of the selected application. Multiple independent matching renderers,
+a package-only microphone entry, an unattributed Teams WebView or a failed start can
+cause a switch to system-wide output. The tray reports that switch or a missing output.
+A target that exits leaves silence until a unique active replacement is verified. For a
+second independent call during an existing media recording, the recorder tries the full
+output and reports the effective scope. `session.json` records the transition and
+process-loopback diagnostics. Room sessions switch from full output to a verified call tree (`all→app`). Manual recordings use full output. On Windows 10, choosing `app` falls back to full output when available and shows a notice. Consented calls and physical endpoint switching still need verification. The default
+is `all`. [Windows process-loopback decision](adr/0016-windows-process-loopback.md)
 
 ## `[transcription]`
 

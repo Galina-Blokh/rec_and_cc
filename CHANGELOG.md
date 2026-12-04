@@ -7,6 +7,9 @@ All notable changes to RecAndCC are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Windows 11 can record an identified application process tree when
+  `detection.system_audio_scope = "app"`. The tray reports scope fallbacks, and session
+  metrics record the effective scope and process-loopback interruptions (#209).
 - Open **Settings…** from the Windows tray to edit the common recording, language and
   transcription options. **Edit config.toml** opens the complete configuration (#206).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
