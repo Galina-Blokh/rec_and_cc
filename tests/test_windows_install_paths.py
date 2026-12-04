@@ -49,8 +49,29 @@ def test_custom_install_location_is_rejected(tmp_path):
 
 
 def test_reinstall_after_uninstall_left_empty_version_directory(tmp_path):
-    (tmp_path / ("v-" + "a" * 40)).mkdir()
+    version = tmp_path / ("v-" + "a" * 40)
+    version.mkdir()
     guard.validate_layout(tmp_path, tmp_path, [], False)
+    (version / "foreign").touch()
+    with pytest.raises(guard.LayoutError, match="unknown installation"):
+        guard.validate_layout(tmp_path, tmp_path, [], False)
+
+
+@pytest.mark.parametrize(
+    "error,code", [(None, 0), (guard.LayoutError("known"), 3), (ValueError("private"), 1)]
+)
+def test_setup_diagnostics_keep_unexpected_errors_private(
+    tmp_path, monkeypatch, capsys, error, code
+):
+    def simulate(*_):
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr(guard, "preflight", simulate)
+    assert guard.main([str(tmp_path), str(tmp_path)]) == code
+    captured = capsys.readouterr()
+    assert captured.out == ("known\n" if code == 3 else "")
+    assert not captured.err
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="NTFS junction and file locking")
@@ -66,6 +87,9 @@ def test_preflight_refuses_nested_junction(tmp_path):
     )
     with pytest.raises(guard.LayoutError, match="link"):
         guard.validate_layout(target, target, [], True)
+    linked_parent = target / "child" / "App"
+    with pytest.raises(guard.LayoutError, match="link"):
+        guard.validate_layout(linked_parent, linked_parent, [], False)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows source tray lock")

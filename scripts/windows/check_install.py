@@ -87,16 +87,21 @@ def preflight(target: Path, fixed: Path, registered: bool) -> None:
             raise LayoutError("Quit the running RecAndCC tray before continuing.") from error
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=Path)
     parser.add_argument("fixed", type=Path)
     parser.add_argument("--registered", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         preflight(args.target, args.fixed, args.registered)
     except LayoutError as exc:
         sys.stdout.write(str(exc) + "\n")
-        sys.exit(2)
+        return 3
     except Exception:
-        sys.exit(1)  # Setup displays the generic failure without raw paths or config values.
+        return 1  # Setup displays the generic failure without raw paths or config values.
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
