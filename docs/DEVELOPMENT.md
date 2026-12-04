@@ -287,10 +287,10 @@ it activates a new client with the shared 44.1 kHz stereo PCM format and zero
 duration used in the [Microsoft sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/ApplicationLoopback/cpp/LoopbackCapture.cpp).
 Each packet carries its frame count, native flags, device position and QPC timestamp.
 A full application queue ends the current capture attempt without delaying Windows.
-The converter brackets the native QPC against the recorder's monotonic clock. It
-uses arrival and device-frame progress for a bad timestamp and pads timed gaps in
-bounded float32 blocks. The timeline tests cover independent clock origins and
-packet arrivals before previously emitted silence.
+The converter brackets the native QPC against the recorder's monotonic clock.
+It uses arrival time for invalid timestamps and can use recent frame positions
+when Windows flags a timestamp error. Fake-clock tests cover timestamp recovery,
+independent clock origins and audio arriving after previously emitted silence.
 
 ## Third-party licences (transcript export)
 

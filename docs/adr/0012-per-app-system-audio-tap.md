@@ -1,6 +1,6 @@
 # 0012. Optional per-app system-audio tap that follows the trigger app
 
-- Status: Accepted
+- Status: Accepted. Windows decision amended by [ADR 0016](0016-windows-process-loopback.md).
 - Date: 2026-10-27
 
 ## Context
@@ -40,12 +40,14 @@ and stop during a session. Detection already groups them under one pattern (`eng
 ## Alternatives considered
 - **Rebuild tap + aggregate device on every change**: a gap of tens of ms per change and more
   Core Audio churn; updating the description in place worked on macOS 26.7.
-- **Switch to the global tap on a call upgrade**: needs restarting the helper mid-session
-  (a gap) and loses the point of the option.
+- **Switch to the global tap on a call upgrade on macOS**: needs restarting the helper
+  mid-session (a gap) and loses the point of the option. The Windows single-tree
+  source can switch to system-wide output for a second independent app (ADR 0016).
 - **Pids only, no pattern**: misses helper processes that start after the session.
 
 ## Consequences
-- Windows ignores the target (WASAPI loopback is global; per-app is #5).
+- Windows process-loopback scope, fallback and the `app→all` transition are covered
+  in [ADR 0016](0016-windows-process-loopback.md).
 - Known gap: a call app not in `DAEMON_PLAYED_APPS` whose audio comes from a daemon would
   record silence with `"app"`; add it to the list when one is found.
 - Measured on this Mac (macOS 26.7, `tests/test_mac_native.py`): a per-app tap on `afplay`

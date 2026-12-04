@@ -88,7 +88,7 @@ class PcmTimeline:
             self.emitted += count
 
     def idle(self, now: float):
-        # Allow an in-flight native buffer and one coarse Windows monotonic tick.
+        # After an empty-queue wait, allow for an in-flight buffer and a coarse monotonic tick.
         end = round((now - self.origin - 0.15) * SAMPLE_RATE)
         if end - self.emitted >= SAMPLE_RATE // 4:
             self._pad(end)
@@ -106,12 +106,15 @@ class PcmTimeline:
         start = self._at(packet, duration)
         if (
             packet.flags & TIMESTAMP_ERROR
+            and not self._idle_padded
             and self._next_device is not None
             and self._next_at is not None
         ):
             skipped = packet.device_position - self._next_device
             if 0 <= skipped <= fmt.rate and not discontinuity:
-                start = self._next_at + skipped / fmt.rate
+                predicted = self._next_at + skipped / fmt.rate
+                if -0.025 <= packet.arrived - predicted <= max(1.0, duration * 2):
+                    start = predicted
         continuation = (
             not self._idle_padded
             and not discontinuity

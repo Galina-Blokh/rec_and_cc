@@ -18,8 +18,8 @@ class AudioSource(ABC):
     name: str = "source"
     # What a system-audio source records: "all" (everything) or "app" (one app's processes).
     scope: str = "all"
-    # This source confirms an isolated scope asynchronously. The recorder preserves
-    # its startup frames, opens the mic, then resolves or replaces the source.
+    # A single-tree source confirms its scope asynchronously. When add_target cannot
+    # include a second application, the recorder can switch to system-wide output.
     needs_scope_confirmation = False
     # Optional common monotonic origin, assigned before starting aligned Windows sources.
     supplies_capture_clock = False
@@ -43,3 +43,7 @@ class AudioSource(ABC):
     def add_target(self, target: AppTarget) -> bool:
         """Also record ``target`` (per-app system audio only). False if not supported."""
         return False
+
+    def diagnostics(self) -> dict[str, int]:
+        """Return local aggregate counters suitable for saving in session.json."""
+        return {}

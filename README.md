@@ -277,12 +277,18 @@ capture your room. If a call starts while a video is already being recorded, the
 becomes a call: the microphone joins in, lined up in time, and the recording follows the call
 instead of stopping when the video ends. You can change this with `record_mic` in the settings.
 
-System audio (`Others`) is everything the Mac plays, so a notification sound or a video in
+By default, system audio (`Others`) includes sounds from other apps. A notification or a video in
 another tab ends up in the recording too. On macOS, `system_audio_scope = "app"` records only
 the app that started the session (Zoom, the browser tab's browser…) and its helper
 processes; if a call starts during a video, both apps are recorded. Manual recordings always
 take everything, and so does FaceTime (its calls play through a system process). It is off
 by default until it has been checked with Zoom, Teams and Meet calls.
+
+On Windows 11, `detection.system_audio_scope = "app"` records an identified application
+and its child processes, including other tabs in the same browser tree. If the app cannot
+be isolated when a session starts, the tray reports the switch to system-wide capture.
+After a running app exits, its track stays silent until a matching active replacement
+can be identified. [Selection and fallback details](docs/adr/0016-windows-process-loopback.md)
 
 ## Settings
 
@@ -581,8 +587,10 @@ Windows, delete the folders listed in the table above.
 ## Windows
 
 RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified Chrome
-media detection, microphone capture and default-output WASAPI loopback. Windows records
-the full default output. Matching tones in the baseline WAVs were 0.4–0.5 s apart. [Alignment target of 0.25 s](https://github.com/Galina-Blokh/rec_and_cc/issues/224).
+media detection, microphone capture and default-output WASAPI loopback. The default
+captures the full output. Opt-in process-tree capture isolated generated tones, followed
+new descendants, and reacquired a restarted application. Matching tones in the earlier
+full-output WAVs were 0.4–0.5 s apart. [Windows process-capture measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7421808851) · [Alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224)
 In a 613-second recording on a combined candidate of the startup and resume fixes, the system tone led the
 microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
 final capture source, the system tone led the microphone by 80 and 100 ms (20 ms bins).

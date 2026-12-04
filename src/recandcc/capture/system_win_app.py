@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import logging
 import queue
+import sys
 import threading
 import time
+from functools import cache
 
 from ..models import AppTarget
-from ._win_lease import pin_process
+from ._win_lease import includes_process, pin_process
 from ._win_target import Unresolved, resolve
 from .base import AudioSource, FrameCallback
 
 log = logging.getLogger(__name__)
+
+
+@cache
+def _warn_unsupported() -> None:
+    log.warning("Process-scoped audio requires Windows 11 build 22000 or later")
 
 
 class _StopWhen:
@@ -48,12 +55,18 @@ class WinProcessSource(AudioSource):
             "interruptions": 0,
             "discontinuities": 0,
             "invalid_timestamps": 0,
+            "conversion_failures": 0,
         }
 
     def start(self, on_frames: FrameCallback) -> None:
         if self._stop.is_set():
             raise RuntimeError("Windows process-loopback source was already stopped")
         if self._reader is not None:
+            return
+        if sys.platform == "win32" and sys.getwindowsversion().build < 22000:
+            _warn_unsupported()
+            self._scope = "failed"
+            self._ready.set()
             return
         # First import must happen before the new MTA thread; comtypes initializes
         # its importing thread's default apartment.
@@ -150,6 +163,8 @@ class WinProcessSource(AudioSource):
             if self._scope == "app" and self._stopped_at is not None and not self._abandon.is_set():
                 timeline.finish(self._stopped_at)
         except Exception as exc:
+            # A failed frame callback cannot reliably accept more audio or padding.
+            self._counts["conversion_failures"] += 1
             log.error("Windows process audio conversion stopped (%s)", type(exc).__name__)
             self._stop.set()
         finally:
@@ -160,7 +175,7 @@ class WinProcessSource(AudioSource):
 
     def confirmed_scope(self, timeout: float) -> str:
         self._ready.wait(timeout)
-        return self._scope
+        return "failed" if self._counts["conversion_failures"] else self._scope
 
     def add_target(self, target: AppTarget) -> bool:
         root = self._root
@@ -170,7 +185,7 @@ class WinProcessSource(AudioSource):
 
         def check():
             try:
-                answer.append(resolve(target) == root)
+                answer.append(includes_process(root, resolve(target)))
             except Exception:
                 answer.append(False)
 

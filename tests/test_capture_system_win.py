@@ -13,14 +13,29 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from recandcc.capture import mic, system_win
+from recandcc.capture import create_system_source, mic, system_win
 from recandcc.capture.system_win import WinLoopbackSource
-from recandcc.models import SAMPLE_RATE
+from recandcc.models import SAMPLE_RATE, AppTarget
 
 SPEAKERS = {"index": 3, "name": "Speakers (Realtek)", "maxInputChannels": 0}
 LOOPBACK = dict(
     index=7, name="Speakers (Realtek) [Loopback]", maxInputChannels=2, defaultSampleRate=48000.0
 )
+
+
+def test_windows_factory_requests_only_the_supplied_capture_scope(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    observed = AppTarget(("sample.exe",), (42,), ((42, 13.5),))
+    starts = []
+    monkeypatch.setattr(system_win, "WinLoopbackSource", lambda: starts.append("global"))
+    monkeypatch.setitem(
+        sys.modules,
+        "recandcc.capture.system_win_app",
+        types.SimpleNamespace(WinProcessSource=lambda target: starts.append(target)),
+    )
+    create_system_source(observed)
+    create_system_source()
+    assert starts == [observed, "global"]
 
 
 def push(stream, block: np.ndarray):

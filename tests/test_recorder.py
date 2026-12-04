@@ -400,10 +400,16 @@ def test_make_private_dir_rejects_a_file_in_the_way(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "status", ["app", "nearly_full", "all", "pending", "start_error", "confirm_error", "overflow"]
+    "status",
+    ["app", "held", "slow_mic", "all", "pending", "start_error", "confirm_error", "overflow"],
 )
-def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline(cfg, status):
+def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline(
+    cfg, status, caplog
+):
     events, origins = [], []
+    caplog.set_level("INFO", logger="recandcc.recorder")
+    held_blocks = {"held": 5, "slow_mic": 12}.get(status, 0)
+    expects_app = status == "app" or bool(held_blocks)
 
     class Source(AudioSource):
         supplies_capture_clock = True
@@ -418,11 +424,11 @@ def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline
             events.append(self.name)
             origins.append(self.timeline_origin)
             self.timeline_start = self.timeline_origin + 0.025
-            size = (
-                4 * SAMPLE_RATE if self.needs_scope_confirmation and status == "overflow" else 160
-            )
-            if self.needs_scope_confirmation and status == "nearly_full":
-                for _ in range(5):
+            size = 160
+            if self.needs_scope_confirmation and status == "overflow":
+                size = int((recmod.SCOPE_HOLD_S + 1) * SAMPLE_RATE)
+            if self.needs_scope_confirmation and held_blocks:
+                for _ in range(held_blocks):
                     on_frames(np.full(SAMPLE_RATE // 2, self.value, dtype=np.float32))
             else:
                 on_frames(np.full(size, self.value, dtype=np.float32))
@@ -433,10 +439,13 @@ def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline
             events.append("confirm")
             if status == "confirm_error":
                 raise OSError("unavailable")
-            return "app" if status == "nearly_full" else status
+            return "app" if expects_app else status
+
+        def diagnostics(self):
+            return {"attempts": 1} if self.needs_scope_confirmation else {}
 
         def stop(self):
-            if self.needs_scope_confirmation and status not in ("app", "nearly_full"):
+            if self.needs_scope_confirmation and not expects_app:
                 # The failed generation emits once while stop joins its converter.
                 late = threading.Thread(target=self.send, args=(np.ones(160, dtype=np.float32),))
                 late.start()
@@ -462,17 +471,24 @@ def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline
     assert rec.scope_notice() is None
     rec.stop()
     assert len(set(origins)) == 1 and origins[0] is not None
+    metrics = session.metrics["recording"]
+    assert metrics["process_loopback"]["attempts"] == 1
+    assert metrics["writer_backlog_max_s"]["others"] <= 0.2
+    for label in ("me", "others"):
+        assert f"Windows {label} startup padding: 400 frames" in caplog.text
     assert events[:2] == ["candidate", "mic"]
-    if status in ("app", "nearly_full"):
+    if expects_app:
         assert events == ["candidate", "mic", "confirm"] and notice is None
     else:
         assert events[-2:] == ["stopped", "global"] and notice[0] == "Recording all system audio"
     for track, value in [
-        (Track.OTHERS, 0.75 if status in ("app", "nearly_full") else 0.25),
+        (Track.OTHERS, 0.75 if expects_app else 0.25),
         (Track.ME, 0.5),
     ]:
         audio, rate = sf.read(session.directory / session.tracks[track])
-        length = 40400 if status == "nearly_full" and track == Track.OTHERS else 560
+        length = 400 + (
+            held_blocks * SAMPLE_RATE // 2 if held_blocks and track == Track.OTHERS else 160
+        )
         assert rate == SAMPLE_RATE and len(audio) == length
         assert np.all(audio[:400] == 0)
         assert np.allclose(audio[400:], value, atol=1 / 32768)
@@ -523,7 +539,7 @@ class TargetSource(FakeSource):
         return True
 
 
-@pytest.mark.parametrize("outcome", ["same_tree", "global", "global_failure"])
+@pytest.mark.parametrize("outcome", ["same_tree", "global", "target_error", "global_failure"])
 def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, outcome):
     class SwitchSource(AudioSource):
         def __init__(self, scope):
@@ -545,6 +561,8 @@ def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, o
             self.closed = True
 
         def add_target(self, _):
+            if outcome == "target_error":
+                raise OSError("unavailable")
             return outcome == "same_tree"
 
         def diagnostics(self):
@@ -553,6 +571,7 @@ def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, o
     cfg.detection.system_audio_scope = "app"
     cfg.detection.record_mic = "never"
     original, replacement = SwitchSource("app"), SwitchSource("all")
+    replacement.timeline_origin = 1.0
     rec = Recorder(
         cfg,
         system_factory=lambda target=None: original if target else replacement,
@@ -566,7 +585,7 @@ def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, o
     if outcome == "same_tree":
         assert notice is None and not original.closed
         original.send(np.full(50, 0.5, dtype=np.float32))
-    elif outcome == "global":
+    elif outcome in {"global", "target_error"}:
         assert notice[0] == "Recording all system audio" and original.closed
         original.send(np.ones(50, dtype=np.float32))  # stale even if stop timed out
         replacement.send(np.full(50, 0.5, dtype=np.float32))
@@ -576,7 +595,9 @@ def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, o
         original.send(np.full(50, 0.5, dtype=np.float32))
     session = rec.stop()
     counts = session.metrics["recording"]
-    assert counts["system_audio_scope"] == ("app→all" if outcome == "global" else "app")
+    assert counts["system_audio_scope"] == (
+        "app→all" if outcome in {"global", "target_error"} else "app"
+    )
     assert counts["process_loopback"] == {"interruptions": 2}
     wav, _ = sf.read(session.directory / "others.wav")
     assert np.allclose(wav, np.repeat([0.25, 0.5], 50), atol=1 / 32768)

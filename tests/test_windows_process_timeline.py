@@ -85,6 +85,29 @@ def test_late_packet_cannot_rewind_emitted_silence():
     assert np.all(pcm[:9600] == 0) and np.all(pcm[9600:] == 0.5)
 
 
+def test_bad_device_positions_cannot_push_audio_ahead_of_arrival():
+    blocks = []
+    timeline = PcmTimeline(1.0, blocks.append)
+    timeline.begin(PRIMARY)
+    for i in range(20):
+        arrived = 1.0 + (i + 1) / 10
+        timeline.append(packet(0, position=i * 4800, flags=4, arrival=arrived))
+        assert timeline.emitted <= round((arrived - 1.0 + 0.125) * 16000)
+    assert timeline.invalid_timestamps == 20
+
+
+def test_device_clock_cannot_backdate_first_packet_after_idle_silence():
+    blocks = []
+    timeline = PcmTimeline(1.0, blocks.append)
+    timeline.begin(PRIMARY)
+    timeline.append(packet(0, flags=4, arrival=1.1))
+    timeline.idle(1.75)
+    timeline.append(packet(0, position=1600, flags=4, arrival=1.8))
+    pcm = np.concatenate(blocks)
+    assert np.all(pcm[1600:11200] == 0)
+    assert len(pcm) == 12800 and np.all(pcm[11200:] == 0.5)
+
+
 def test_reanchor_after_clock_change_stereo_and_silent_blocks():
     offsets = iter((-300000.0, -123456.0))
     blocks = []

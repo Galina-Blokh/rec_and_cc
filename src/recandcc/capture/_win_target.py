@@ -152,7 +152,10 @@ def resolve(target: AppTarget, restart_path: str | None = None) -> Process:
     """On a dedicated resolver thread, snapshot every render endpoint then verify processes."""
     import comtypes  # pyright: ignore[reportMissingImports]
 
-    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError:
+        raise Unresolved("Cannot initialize the Windows render-session inventory") from None
     try:
         try:
             owners = _render_owners()

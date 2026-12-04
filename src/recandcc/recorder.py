@@ -289,7 +289,7 @@ def should_record_mic(policy: str, kind: TriggerKind) -> bool:
 
 
 SCOPE_WAIT_S = 1.0  # engine-side wait for an initial or replacement source to confirm scope
-SCOPE_HOLD_S = SCOPE_WAIT_S + 2.0  # also allow time to open the microphone at startup
+SCOPE_HOLD_S = 10.0  # up to 640 kB of mono float32 while a slow microphone opens
 
 
 def _stop_quietly(source: AudioSource | None) -> None:
@@ -881,6 +881,7 @@ class Recorder:
             if replacement.scope != "all":
                 raise ValueError("Expected a system-wide replacement source")
             replacement.timeline_origin = source.timeline_origin
+            writer.previous_source_counts = writer.source_counts()
             writer.replace_source(replacement)
             replacement.start(lambda frames: writer.deliver(replacement, frames))
         except Exception:
@@ -939,8 +940,11 @@ class Recorder:
                         continue
                     try:
                         added = w.source.add_target(per_app)
-                    except Exception:
-                        log.warning("System source could not add a call application")
+                    except Exception as exc:
+                        log.warning(
+                            "System source could not add a call application (%s)",
+                            type(exc).__name__,
+                        )
                         added = False
                     if added:
                         continue

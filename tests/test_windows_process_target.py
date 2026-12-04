@@ -4,6 +4,7 @@ Stories: US-08.
 """
 
 import ctypes
+import os
 import sys
 from types import SimpleNamespace
 
@@ -12,6 +13,21 @@ import pytest
 from recandcc.capture import _win_processes as procs
 from recandcc.capture import _win_target as win
 from recandcc.models import AppTarget
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows native process snapshot")
+def test_toolhelp_reports_the_own_process_parent():
+    assert procs._names()[os.getpid()][0] == os.getppid()
+
+
+def test_resolver_declines_incompatible_com_apartment(monkeypatch):
+    def reject(_):
+        raise OSError
+
+    com = SimpleNamespace(COINIT_MULTITHREADED=0, CoInitializeEx=reject)
+    monkeypatch.setitem(sys.modules, "comtypes", com)
+    with pytest.raises(win.Unresolved, match="initialize"):
+        win.resolve(target(20))
 
 
 def proc(pid, parent=1, name="browser.exe", directory="app"):

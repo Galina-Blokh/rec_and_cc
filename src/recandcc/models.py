@@ -72,7 +72,12 @@ class AudioProcess:
 class AppTarget:
     """The app a session records, for a per-app system-audio tap: its processes' pids plus
     patterns (case-insensitive substrings of bundle id / name) that also catch helper
-    processes it starts later, like the patterns detection groups an app's processes by."""
+    processes it starts later, like the patterns detection groups an app's processes by.
+
+    On Windows, pid_births pairs observed PIDs with psutil creation times (epoch seconds).
+    A missing entry has no verified creation time. A microphone-only consent entry
+    identifies an executable path; the process selector must verify its tree separately.
+    """
 
     match: tuple[str, ...] = ()
     pids: tuple[int, ...] = ()

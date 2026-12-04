@@ -150,9 +150,8 @@ def test_worker_balances_com_after_use(monkeypatch, fail):
     sys.platform != "win32" or os.environ.get("RECANDCC_TEST_PROCESS_AUDIO") != "1",
     reason="set RECANDCC_TEST_PROCESS_AUDIO=1 on Windows 11 to activate an idle child",
 )
-def test_real_activation_of_owned_idle_child():
-    # No endpoint Start, packet reads, or microphone calls. Verify a new activation
-    # also succeeds after the previous COM worker released its client and exited.
+def test_real_activation_of_owned_idle_child(caplog):
+    # Start and stop each client without reading a packet or opening a microphone.
     assert ctypes.sizeof(activation._Params) == 12
     assert ctypes.sizeof(activation._Variant) == (24 if ctypes.sizeof(ctypes.c_void_p) == 8 else 16)
 
@@ -179,6 +178,8 @@ def test_real_activation_of_owned_idle_child():
                 thread = threading.Thread(target=worker, args=(child.pid, result))
                 thread.start()
                 thread.join(5)
+                assert not thread.is_alive()
                 assert result == [True]
         finally:
             child.terminate()
+    assert "Windows process loopback Stop failed" not in caplog.text
