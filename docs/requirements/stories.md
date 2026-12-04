@@ -88,11 +88,12 @@ while I decide.*
   global one (an `off` override blocks it, `auto` skips the prompt).
 
 ### US-05 Manual recording and global shortcut
-- On Windows, a Stop click applies to the recording shown when the popup opened. A click on an earlier recording cannot stop a new one.
 *As the owner, I want to record in-person meetings, where no app does audio.*
 
 - **When** I press ⌃⌥R (Ctrl+Alt+R on Windows) or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
+- **Given** an open Windows tray menu, **when** the recording it showed ends or changes,
+  **then** its stale Start or Stop click is ignored.
 - **Given** a manual session, **then** it is never stopped automatically.
 - **Given** I stop a manual session, **then** nothing that is still playing or talking starts a
   new recording until it has been quiet for a while (an app until its audio stops, the room for

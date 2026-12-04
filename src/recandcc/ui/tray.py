@@ -7,7 +7,7 @@ Record prompts: a tray notification plus a small always-on-top tkinter window wi
 Record / Always / Ignore buttons (own Tk root on its own thread, auto-closes after
 ``ask_timeout_s``), and the "Record now" menu item while a prompt is pending.
 Live captions: ``TkCaptions``, a topmost tkinter window on its own Tk thread, fed through a
-queue from the ``live_start`` / ``live`` / ``live_end`` events (Windows hardware coverage is tracked in #5).
+queue from the ``live_start``, ``live`` and ``live_end`` events. See #5 for hardware coverage.
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
 Transcript search: ``TkSearch``, a small window on its own Tk thread (query entry, results
 list); the search runs on a Controller worker and its hits arrive as a ``search`` event,

@@ -1,7 +1,7 @@
-"""Windows tray wiring that needs no display: the "Search transcripts…" item, ``search``
-events reaching the Tk search window, and that window's submit/open hooks; the export and
-"Delete audio after" items. pystray and Pillow are stubbed; the Tk widgets themselves are
-checked by hand on Windows.
+"""Windows tray menu snapshots, native popup hooks and controller actions.
+
+The portable tests stub pystray and Pillow, including language selection, search,
+exports and retention. Windows also checks the installed Win32 backend hook.
 
 Stories: US-03, US-11, US-15, US-18, US-19, US-20, US-25, US-28.
 """
@@ -81,13 +81,20 @@ def test_open_popup_keeps_its_snapshot_and_rebuild_follows_state(tray):
     state = EngineState(tray.RECORDING, Mode.AUTO)
     app.ctrl.engine = types.SimpleNamespace(state=state)
     app._live_dir = None
-    items = {i[0]: i for i in app._menu() if i and isinstance(i[0], str)}
+    popup = app._menu()
+    items = {i[0]: i for i in popup if i and isinstance(i[0], str)}
     record_visible = items["Record now"].kw["visible"]
     live_enabled = items["Open live transcript"].kw["enabled"]
     assert not record_visible(None)
     assert not live_enabled(None)
 
     app.ctrl.engine.state = EngineState(tray.PROMPTING, Mode.ASK)
+    observed = []
+    app.ctrl.status_line = lambda shown: observed.append(shown)
+    app.ctrl.engine.record_from_menu = observed.append
+    popup[0][0](None)  # status line
+    next(i[1] for i in popup if i and callable(i[0]) and i[1] is not None)()
+    assert observed[0] is state and observed[1] is state
     assert not record_visible(None)  # the open popup keeps its original snapshot
     record_visible = next(i for i in app._menu() if i and i[0] == "Record now").kw["visible"]
     app._live_dir = "live-session"

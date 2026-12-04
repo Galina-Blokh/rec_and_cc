@@ -35,7 +35,8 @@ All notable changes to RecAndCC are documented here. The format is based on
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
 ### Fixed
-- Keep the Windows tray menu open across status refreshes so delayed selections work (#208).
+- Keep Windows tray menus usable across status refreshes. A stale Start, Stop, caption or
+  login toggle cannot change a newer recording or setting (#208).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"
