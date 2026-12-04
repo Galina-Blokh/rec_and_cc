@@ -50,6 +50,8 @@ All notable changes to RecAndCC are documented here. The format is based on
   or disable the shortcut with `""`.
 
 ### Fixed
+- Windows runtime builds now use the same committed wheel and lockfile inputs under either
+  Git `core.autocrlf` setting (#210).
 - Windows launch at login preserves a registry entry owned by another command or checkout.
 - Use CPU transcription when `device = "auto"` finds an incomplete CUDA runtime on Windows (#215).
 - Restore the first-time speaker model download for diarization using the original verified weights.
