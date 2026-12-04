@@ -41,6 +41,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   or disable the shortcut with `""`.
 
 ### Fixed
+- Restore the first-time speaker model download for diarization using the original verified weights.
 - Preserve Unicode paths and values when redirecting `recandcc config` on Windows (#222).
 - Keep Windows tray menus usable across status refreshes. A stale Start, Stop, caption or
   login toggle cannot change a newer recording or setting (#208).

@@ -118,10 +118,14 @@ routing test also needs the pinned ivrit.ai model in the cache.
   Controller, Engine, Recorder, queue, outputs and diarization fallback with the network
   blocked: socket connects (loopback too), UDP sends, DNS lookups and launching programs
   raise and fail the test, naming the calling app frame. The only attempt allowed is the
-  speaker-model download's connection to its own host, which must give up. C extensions
+  speaker-model loader's connection to Hugging Face, which must give up. C extensions
   that open sockets themselves aren't covered. The `slow` variants load the real Whisper
   models from disk (skipped if not cached); with the speaker model on disk too, they must
   make no attempt at all.
+- To check a fresh speaker model on Windows, set `$env:RECANDCC_TEST_MODEL_DOWNLOAD='1'`
+  and run `uv run pytest -m slow tests/test_offline_e2e.py -k verified_speaker`. It checks
+  the pinned bytes and opens a fresh extractor with networking blocked on the warm pass.
+  On macOS, prefix the same test command with `RECANDCC_TEST_MODEL_DOWNLOAD=1`.
 - **`test_mac_native.py`** runs only on macOS when `bin/rcc-audiotap` exists. It plays
   audio with `afplay`/`say` and checks that it is detected and captured.
 - **Type checking**: `pyright` in basic mode over `src/` (config in `pyproject.toml`). CI runs it

@@ -471,8 +471,8 @@ else. The only other network access is the one-time
 model download: Whisper (and, with summaries on, the summary model) from Hugging Face, pinned to exact repo commits
 ([`revisions.py`](src/recandcc/transcribe/revisions.py), and the Windows and Linux CPU summary model
 in [`summary_cpu.py`](src/recandcc/transcribe/summary_cpu.py); unpinned custom repos are refused
-unless you opt in), and the 28 MB speaker model from the
-sherpa-onnx GitHub releases, verified by its SHA-256. After that the app works fully offline:
+unless you opt in), and the 28 MB speaker model from a pinned Hugging Face revision. The optional overlap
+model comes from sherpa-onnx GitHub releases. Both downloads are SHA-256 verified. After that the app works fully offline:
 models load from disk without contacting anything (tested with all network access blocked).
 
 | What | macOS | Windows |
