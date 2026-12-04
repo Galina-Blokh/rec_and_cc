@@ -451,7 +451,7 @@ def _session_files(voices_dir: Path | None) -> list[Path]:
     return sorted(d.glob("*.json")) if d.is_dir() else []
 
 
-def _deleted(directory: Path) -> bool:
+def _deleted(directory: Path, session_id: str | None = None) -> bool:
     """True only if `directory` is surely deleted: its parent (the day folder) or, when that
     is gone too, the parent's parent (output_dir) can be listed and lacks it. An unmounted
     drive, an offline share or a permission error is never taken for a deletion."""
@@ -460,7 +460,18 @@ def _deleted(directory: Path) -> bool:
             names = os.listdir(parent)
         except OSError:
             continue
-        return (child or directory.parent.name) not in names
+        if (child or directory.parent.name) in names:
+            return False
+        if child and isinstance(session_id, str):
+            try:
+                SessionInfo.locate(directory, session_id)
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, TypeError):
+                return False  # an ambiguous or unavailable folder may contain this session
+            else:
+                return False
+        return True
     return False
 
 
@@ -470,9 +481,14 @@ def prune_session_voices(voices_dir: Path | None = None) -> int:
     n = 0
     for f in _session_files(voices_dir):
         try:
-            directory = json.loads(f.read_text(encoding="utf-8")).get("directory")
+            data = json.loads(f.read_text(encoding="utf-8"))
+            directory = data.get("directory")
             # the folder check may walk a slow (cloud) tree: no lock for it, only the unlink
-            if isinstance(directory, str) and directory and _deleted(Path(directory)):
+            if (
+                isinstance(directory, str)
+                and directory
+                and _deleted(Path(directory), data.get("session_id"))
+            ):
                 with _file_lock(voices_dir):
                     f.unlink(missing_ok=True)
                 n += 1
@@ -618,7 +634,7 @@ def name_speaker(directory: Path, label: str, name: str, voices_dir: Path | None
     files with the name. Labels and names compare case-insensitively. Raises ValueError when
     that is not possible."""
     with NAMING_LOCK:  # one renaming at a time: each rewrites the whole transcript
-        return _name_speaker(Path(directory), label, check_name(name), voices_dir)
+        return _name_speaker(SessionInfo.locate(directory), label, check_name(name), voices_dir)
 
 
 def _name_speaker(directory: Path, label: str, name: str, voices_dir: Path | None) -> Profile:

@@ -65,6 +65,7 @@ from .common import (
     keep_prompt_text,
     open_output_folder,
     open_path,
+    open_session_async,
     reveal_logs,
     transcript_label,
 )
@@ -77,7 +78,6 @@ from .present import (
     SIGN_OUT_TITLE,
     forgot_notice,
     language_menu,
-    live_transcript_target,
     named_notice,
     prompt_notice,
     record_item_title,
@@ -456,16 +456,17 @@ class TkNotes:
         note = self.notes[index]
         if action == "Rename…":
             if (title := ask and ask("rename", note)) is not None:
-                self.ctrl.note_action_async(note.directory, "rename", title)
+                note.act(self.ctrl.note_action_async, "rename", title)
         elif action == "Delete…":
             if ask and ask("delete", note):
-                self.ctrl.note_action_async(note.directory, "delete")
+                note.act(self.ctrl.note_action_async, "delete")
         elif action == notes_ui.SUMMARIZE:
             if action in notes_ui.note_actions(note):
-                self.ctrl.note_action_async(note.directory, "summarize")
+                note.act(self.ctrl.note_action_async, "summarize")
         elif action in notes_ui.note_actions(note):
-            target = notes_ui.action_target(note, action)
-            threading.Thread(target=open_path, args=(target,), daemon=True).start()
+            threading.Thread(
+                target=notes_ui.open_note, args=(note, action, open_path), daemon=True
+            ).start()
 
     def _run(self) -> None:
         try:
@@ -730,10 +731,12 @@ class TrayApp:
             )
 
         def recent():
-            items = [
-                Item(transcript_label(p), (lambda p=p: lambda: open_path(p))())  # noqa: B023 — p is bound by the default arg
-                for p in self.ctrl.recent
-            ]
+            def item(path):
+                return Item(
+                    transcript_label(path), lambda: open_session_async(path.parent, open_path)
+                )
+
+            items = [item(path) for path in self.ctrl.recent]
             return [
                 *(items or [Item("(none yet)", None, enabled=False)]),
                 pystray.Menu.SEPARATOR,  # greyed out unless transcription.speaker_names is on
@@ -855,7 +858,8 @@ class TrayApp:
             Item("Delete audio after", pystray.Menu(retention)),
             Item("Summaries with", pystray.Menu(summaries)),
             Item("Launch at login", lambda: self._toggle_login(login), checked=lambda _i: login),
-            Item("Edit settings", lambda: open_path(CONFIG_PATH, True)),
+            Item("Settings…", lambda: self.ctrl.open_settings_async()),
+            Item("Edit config.toml", lambda: open_path(CONFIG_PATH, True)),
             Item("Reveal logs", lambda: reveal_logs()),
             pystray.Menu.SEPARATOR,
             Item("Quit", self._quit),
@@ -893,6 +897,9 @@ class TrayApp:
 
     def _toggle_captions(self) -> None:
         self.ctrl.menu_set("live_captions", not self.cfg.live_captions)
+        self._apply_captions()
+
+    def _apply_captions(self) -> None:
         if not self.cfg.live_captions:
             self.captions.post("hide")
         elif self._live_id is not None:
@@ -900,7 +907,7 @@ class TrayApp:
 
     def _open_live(self) -> None:
         if self._live_dir:
-            open_path(live_transcript_target(self._live_dir))
+            open_session_async(self._live_dir, open_path, live=True)
 
     def _live_started(self, session_id: str, title: str) -> None:
         self._live_id = session_id
@@ -919,6 +926,8 @@ class TrayApp:
                 autostart.enable()
                 self._login_enabled = True
                 self.ctrl.menu_set("autostart", True)
+        except autostart.LoginEntryConflict as e:
+            self._notify("Launch at login", str(e))
         except Exception:
             log.exception("autostart toggle failed")
 
@@ -1045,7 +1054,7 @@ class TrayApp:
             try:
                 i = self._dialog(pick["title"], pick["prompt"], choices=labels, ok=pick["ok"])
                 if isinstance(i, int) and 0 <= i < len(choices):
-                    self.ctrl.note_action_async(choices[i].directory, "summarize", reopen=False)
+                    choices[i].act(self.ctrl.note_action_async, "summarize", reopen=False)
             finally:
                 with self._naming_lock:
                     self._summary_open = False
@@ -1080,6 +1089,13 @@ class TrayApp:
                 self.captions.post("prompt", self._prompt_window, app, kind, pid)
             elif ev[0] == "notice":
                 self._notify(ev[1], ev[2])
+            elif ev[0] == "settings_saved":
+                if "live_captions" in ev[1]:
+                    self._apply_captions()
+                self._notify("Settings saved", "Applied")
+            elif ev[0] == "settings_fallback":
+                self._notify("Settings window unavailable", "Opening config.toml")
+                threading.Thread(target=open_path, args=(CONFIG_PATH, True), daemon=True).start()
             elif ev[0] == "live_start":
                 self._live_started(ev[1], ev[2])
             elif ev[0] == "live":
@@ -1216,7 +1232,10 @@ class TrayApp:
     def run(self) -> None:
         threading.Thread(target=self._poll, daemon=True, name="tray-poll").start()
         threading.Thread(target=self._onboard, daemon=True, name="onboarding").start()
-        self.icon.run()
+        try:
+            self.icon.run()
+        finally:
+            self.ctrl.close_settings_and_wait()
 
 
 def run_app(ctrl: Controller) -> None:

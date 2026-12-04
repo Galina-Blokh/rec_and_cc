@@ -399,6 +399,85 @@ def test_make_private_dir_rejects_a_file_in_the_way(tmp_path):
         make_private_dir(blocker)
 
 
+@pytest.mark.parametrize(
+    "status", ["app", "nearly_full", "all", "pending", "start_error", "confirm_error", "overflow"]
+)
+def test_confirmed_start_keeps_early_frames_and_failed_start_reuses_the_timeline(cfg, status):
+    events, origins = [], []
+
+    class Source(AudioSource):
+        supplies_capture_clock = True
+
+        def __init__(self, name, value):
+            self.name, self.value = name, value
+            self.needs_scope_confirmation = name == "candidate"
+            self.scope = "app" if self.needs_scope_confirmation else "all"
+
+        def start(self, on_frames):
+            self.send = on_frames
+            events.append(self.name)
+            origins.append(self.timeline_origin)
+            self.timeline_start = self.timeline_origin + 0.025
+            size = (
+                4 * SAMPLE_RATE if self.needs_scope_confirmation and status == "overflow" else 160
+            )
+            if self.needs_scope_confirmation and status == "nearly_full":
+                for _ in range(5):
+                    on_frames(np.full(SAMPLE_RATE // 2, self.value, dtype=np.float32))
+            else:
+                on_frames(np.full(size, self.value, dtype=np.float32))
+            if self.needs_scope_confirmation and status == "start_error":
+                raise OSError("busy")
+
+        def confirmed_scope(self, timeout):
+            events.append("confirm")
+            if status == "confirm_error":
+                raise OSError("unavailable")
+            return "app" if status == "nearly_full" else status
+
+        def stop(self):
+            if self.needs_scope_confirmation and status not in ("app", "nearly_full"):
+                # The failed generation emits once while stop joins its converter.
+                late = threading.Thread(target=self.send, args=(np.ones(160, dtype=np.float32),))
+                late.start()
+                late.join(1)
+                events.append("stop-blocked" if late.is_alive() else "stopped")
+
+    cfg.detection.system_audio_scope = "app"
+    candidate, global_source, mic = (
+        Source("candidate", 0.75),
+        Source("global", 0.25),
+        Source("mic", 0.5),
+    )
+    rec = Recorder(
+        cfg,
+        system_factory=lambda target=None: candidate if target else global_source,
+        mic_factory=lambda: mic,
+        min_session_s=0,
+    )
+    session = rec.start(
+        TriggerKind.CALL, "Browser", target=AppTarget(("browser",), (20,)), record_mic=True
+    )
+    notice = rec.scope_notice()
+    assert rec.scope_notice() is None
+    rec.stop()
+    assert len(set(origins)) == 1 and origins[0] is not None
+    assert events[:2] == ["candidate", "mic"]
+    if status in ("app", "nearly_full"):
+        assert events == ["candidate", "mic", "confirm"] and notice is None
+    else:
+        assert events[-2:] == ["stopped", "global"] and notice[0] == "Recording all system audio"
+    for track, value in [
+        (Track.OTHERS, 0.75 if status in ("app", "nearly_full") else 0.25),
+        (Track.ME, 0.5),
+    ]:
+        audio, rate = sf.read(session.directory / session.tracks[track])
+        length = 40400 if status == "nearly_full" and track == Track.OTHERS else 560
+        assert rate == SAMPLE_RATE and len(audio) == length
+        assert np.all(audio[:400] == 0)
+        assert np.allclose(audio[400:], value, atol=1 / 32768)
+
+
 def test_make_private_dir_stops_at_a_missing_root(monkeypatch, tmp_path):
     # A missing drive / UNC share: the root is its own parent and never becomes a directory.
     monkeypatch.setattr(Path, "is_dir", lambda self: False)
@@ -410,6 +489,29 @@ def test_make_private_dir_stops_at_a_missing_root(monkeypatch, tmp_path):
 ZOOM_TARGET = AppTarget(("us.zoom",), (10, 11))
 
 
+def test_failed_app_and_failed_fallback_keep_only_the_available_mic(cfg):
+    candidate = FakeSource(sine(1), fail=True)
+    candidate.scope = "app"
+    candidate.needs_scope_confirmation = candidate.supplies_capture_clock = True
+    global_source = FakeSource(sine(1), fail=True)
+    cfg.detection.system_audio_scope = "app"
+    rec = Recorder(
+        cfg,
+        system_factory=lambda target=None: candidate if target else global_source,
+        mic_factory=lambda: FakeSource(sine(1)),
+        min_session_s=0,
+    )
+    session = rec.start(
+        TriggerKind.CALL, "Browser", target=AppTarget(("browser",), (20,)), record_mic=True
+    )
+    assert rec.scope_notice()[0] == "System audio unavailable"
+    assert rec.scope_notice() is None
+    rec.stop()
+    assert set(session.tracks) == {Track.ME}
+    assert candidate.stopped and global_source.stopped
+    assert not (session.directory / "others.wav").exists()
+
+
 class TargetSource(FakeSource):
     def __init__(self, target=None):
         super().__init__(sine(1))
@@ -419,6 +521,65 @@ class TargetSource(FakeSource):
     def add_target(self, target):
         self.added.append(target)
         return True
+
+
+@pytest.mark.parametrize("outcome", ["same_tree", "global", "global_failure"])
+def test_media_to_call_preserves_effective_scope_and_discarded_generation(cfg, outcome):
+    class SwitchSource(AudioSource):
+        def __init__(self, scope):
+            self.scope = scope
+            self.needs_scope_confirmation = self.supplies_capture_clock = scope == "app"
+            self.closed = False
+
+        def start(self, send):
+            self.send = send
+            if self.scope == "all":
+                assert self.timeline_origin is None
+                send(np.ones(50, dtype=np.float32))
+                if outcome == "global_failure":
+                    raise OSError("Global start failed")
+            else:
+                send(np.full(50, 0.25, dtype=np.float32))
+
+        def stop(self):
+            self.closed = True
+
+        def add_target(self, _):
+            return outcome == "same_tree"
+
+        def diagnostics(self):
+            return {"interruptions": 2} if self.scope == "app" else {}
+
+    cfg.detection.system_audio_scope = "app"
+    cfg.detection.record_mic = "never"
+    original, replacement = SwitchSource("app"), SwitchSource("all")
+    rec = Recorder(
+        cfg,
+        system_factory=lambda target=None: original if target else replacement,
+        min_session_s=0,
+        clock=lambda: 10.0,
+    )
+    rec.start(TriggerKind.MEDIA, "Browser", target=AppTarget(("browser",), (20,)))
+    assert rec.upgrade_to_call("Meeting", AppTarget(("meeting",), (30,)))
+    notice = rec.scope_notice()
+    assert rec.scope_notice() is None
+    if outcome == "same_tree":
+        assert notice is None and not original.closed
+        original.send(np.full(50, 0.5, dtype=np.float32))
+    elif outcome == "global":
+        assert notice[0] == "Recording all system audio" and original.closed
+        original.send(np.ones(50, dtype=np.float32))  # stale even if stop timed out
+        replacement.send(np.full(50, 0.5, dtype=np.float32))
+    else:
+        assert notice[0] == "Call audio unavailable" and replacement.closed and not original.closed
+        replacement.send(np.ones(50, dtype=np.float32))
+        original.send(np.full(50, 0.5, dtype=np.float32))
+    session = rec.stop()
+    counts = session.metrics["recording"]
+    assert counts["system_audio_scope"] == ("app→all" if outcome == "global" else "app")
+    assert counts["process_loopback"] == {"interruptions": 2}
+    wav, _ = sf.read(session.directory / "others.wav")
+    assert np.allclose(wav, np.repeat([0.25, 0.5], 50), atol=1 / 32768)
 
 
 def _target_recorder(cfg, fail_per_app=False):

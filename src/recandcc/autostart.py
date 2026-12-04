@@ -15,10 +15,12 @@ still needs owner verification (#5). The Run value is
 
 from __future__ import annotations
 
+import ntpath
 import os
 import plistlib
+import re
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .config import LOG_DIR
 
@@ -60,10 +62,88 @@ def _mac_plist() -> dict:
     }
 
 
+def _installed_launcher() -> Path | None:
+    """Identify the installer's versioned layout, independent of the active revision."""
+    runtime = Path(sys.executable).parent
+    root = runtime.parent
+    if (
+        root.name.lower() == "app"
+        and root.parent.name.lower() == "recandcc"
+        and re.fullmatch(r"v-[0-9a-f]{40}", runtime.name)
+        and (runtime / "build-inputs.json").is_file()
+    ):
+        return root / "RecAndCC.exe"
+    return None
+
+
 def _win_command() -> str:
+    launcher = _installed_launcher()
+    if launcher is not None:
+        return f'"{launcher}" run'
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")  # no console window
     return f'"{pyw if pyw.exists() else exe}" -m recandcc run'
+
+
+class LoginEntryConflict(OSError):
+    """The Run value belongs to a different installation or command."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Another command owns the RecAndCC login entry. Turn off launch at login in the "
+            rf"owning installation, or inspect HKCU\{WIN_RUN_KEY}\{WIN_VALUE} in Registry Editor."
+        )
+
+
+def _win_entry(key) -> bool:
+    """Return whether our command is present, or raise on a name collision."""
+    if sys.platform != "win32":
+        raise OSError("Windows registry access requires Windows")
+    import winreg
+
+    try:
+        value, kind = winreg.QueryValueEx(key, WIN_VALUE)
+    except FileNotFoundError:
+        return False
+    launcher = _installed_launcher()
+    if launcher is not None:
+        suffix = '" run'
+        if (
+            kind == winreg.REG_SZ
+            and isinstance(value, str)
+            and value.startswith('"')
+            and value.endswith(suffix)
+            and ntpath.normcase(value[1 : -len(suffix)]) == ntpath.normcase(launcher)
+        ):
+            return True
+        raise LoginEntryConflict()
+    suffix = '" -m recandcc run'
+    if (
+        kind == winreg.REG_SZ
+        and isinstance(value, str)
+        and value.startswith('"')
+        and value.endswith(suffix)
+    ):
+        exe = PureWindowsPath(sys.executable)
+        candidates = {exe, exe.with_name("pythonw.exe")}
+        if exe.name.lower() == "pythonw.exe":
+            candidates.add(exe.with_name("python.exe"))
+        # Only the path is case-insensitive. Keep quotes, arguments and value type exact.
+        if ntpath.normcase(value[1 : -len(suffix)]) in {ntpath.normcase(p) for p in candidates}:
+            return True
+    raise LoginEntryConflict()
+
+
+def _win_enabled() -> bool:
+    if sys.platform != "win32":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as key:
+            return _win_entry(key)
+    except FileNotFoundError:
+        return False
 
 
 def enable() -> None:
@@ -74,8 +154,15 @@ def enable() -> None:
     elif sys.platform == "win32":
         import winreg
 
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
-            winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, _win_command())
+        access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, access) as k:
+            if not _win_entry(k):
+                launcher = _installed_launcher()
+                if launcher is not None and not launcher.is_file():
+                    raise OSError(
+                        "The installed launcher is missing. Run setup again to repair it."
+                    )
+                winreg.SetValueEx(k, WIN_VALUE, 0, winreg.REG_SZ, _win_command())
     else:
         raise NotImplementedError(sys.platform)
 
@@ -87,10 +174,10 @@ def disable() -> None:
         import winreg
 
         try:
-            with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, winreg.KEY_SET_VALUE
-            ) as k:
-                winreg.DeleteValue(k, WIN_VALUE)
+            access = winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY, 0, access) as k:
+                if _win_entry(k):
+                    winreg.DeleteValue(k, WIN_VALUE)
         except FileNotFoundError:
             pass
     else:
@@ -101,13 +188,9 @@ def is_enabled() -> bool:
     if sys.platform == "darwin":
         return PLIST_PATH.exists()
     if sys.platform == "win32":
-        import winreg
-
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_RUN_KEY) as k:
-                winreg.QueryValueEx(k, WIN_VALUE)
-            return True
-        except FileNotFoundError:
+            return _win_enabled()
+        except LoginEntryConflict:
             return False
     return False
 
@@ -116,8 +199,13 @@ def describe() -> str:
     if sys.platform == "darwin":
         where = str(PLIST_PATH)
         cmd = " ".join(mac_program_arguments())
+        enabled = is_enabled()
     elif sys.platform == "win32":
         where, cmd = rf"HKCU\{WIN_RUN_KEY}\{WIN_VALUE}", _win_command()
+        try:
+            enabled = _win_enabled()
+        except LoginEntryConflict as e:
+            return str(e)
     else:
         return "unsupported platform"
-    return f"{'enabled' if is_enabled() else 'disabled'} ({where}; command: {cmd})"
+    return f"{'enabled' if enabled else 'disabled'} ({where}; command: {cmd})"

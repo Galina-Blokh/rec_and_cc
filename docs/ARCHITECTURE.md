@@ -51,7 +51,7 @@ across platforms.
 | `participants.py` | Opt-in sampler of the call app's participant list via `rcc-audiotap participants` (macOS Accessibility) |
 | `permissions.py` | Query, request and open settings for mic and system-audio permissions |
 | `native.py` | Locates the native helper binary (`rcc-audiotap`) |
-| `settings_window.py` | Native settings window: runs `rcc-audiotap settings` with a JSON snapshot and saves the values it returns through `config` validation |
+| `settings_window.py` | Native Settings on Windows or a macOS helper. Each receives a settings snapshot. The controller validates the changed values and saves them under the configuration lock. |
 | `retention.py` | Audio retention: deletes the WAV files of fully transcribed sessions (`audio_retention_days`); transcripts are kept. A session whose slow diarization still needs its WAVs (a fresh `.labels-pending` marker, written by the transcriber until the late relabel ends) keeps them |
 | `ui/` | `common.Controller` (platform-independent glue) + `present.py` (pure presenter logic: menu titles and check marks, notice texts, the ask dialog script and its answers, toast placement) + `mac.py` (rumps) / `tray.py` (pystray) / `toast_mac.py`, thin shells that only apply it |
 | `ui/notes.py` | Meeting notes (pure logic, no UI imports): scan session folders newest first, row texts, `summary.md` excerpt, rename (`title` in `session.json`), delete to the Trash (Foundation / `SHFileOperationW`) or via `discard_session`, the macOS dialog scripts; the Windows window is `TkNotes` in `tray.py` |
@@ -59,7 +59,7 @@ across platforms.
 | `ui/bidi.py` | Pure visual reordering of right-to-left (Hebrew) text for Tk widgets on Windows; long lines are wrapped in logical order first, then each piece reordered |
 | `autostart.py` | LaunchAgent (macOS) / HKCU Run key (Windows) |
 | `logging_setup.py`, `metrics.py` | Log file + crash reporting (`sys`/`threading.excepthook` → log with traceback, thread crash → `notice` toast at most once per thread name per minute; `faulthandler` → `<log dir>/faults.log`); per-session pipeline metrics in `session.json` `metrics` + one INFO summary line |
-| `transcribe/voices.py` | Opt-in voice profiles (`speaker_names`): speaker names remembered across sessions, kept in the owner-only voices store |
+| `transcribe/voices.py` | Opt-in voice profiles (`speaker_names`): speaker names remembered across sessions, kept in the owner-only voices store. Per-meeting data follows the stable ID in `session.json` when its folder has a date, time and topic name |
 | `transcribe/callnames.py` | Assigns participant names from the call app to `Speaker N` labels, only when nothing is left to guess |
 | `transcribe/intro_hints.py` | Read-only self-introduction hints for `recandcc speakers` and conservative automatic rename plans |
 | `transcribe/address_names.py` | Conservative rename plan from names the others address a speaker by (vote counting, no I/O, nothing logged) |
@@ -78,6 +78,8 @@ across platforms.
 | `__main__.py` | `python -m recandcc` entry point |
 | `native/macos/AudioTap` | SwiftPM package: `rcc-audiotap` helper + `RecAndCC` app launcher |
 
+Meeting lists sort each day by recorded start time. An open Notes row identifies its meeting by session ID, so a subsequent folder rename still opens the same meeting. Recent transcript and speaker actions also resolve a moved recording. Local logs redact topics in dated folder names, including paths in exception tracebacks.
+
 ## Concurrency model
 
 The app is built around one rule: **real-time audio threads never block**. Every slow step
@@ -86,6 +88,16 @@ The app is built around one rule: **real-time audio threads never block**. Every
 The Windows tray poll thread delivers events and refreshes the icon and tooltip. The Win32
 message-loop thread builds a native menu on open and owns its handle and callbacks until
 the popup returns. An external state change is reflected on the next open.
+On Quit, the tray requests dialog cancellation before leaving the message loop, then waits
+up to two seconds for the settings worker to finish a pending Save. A stalled save can be
+abandoned at exit. The config writer replaces the complete file atomically.
+
+Windows Settings sends cancellation to the active validation notice and folder picker
+before ending the main dialog. An unexpected native callback failure raises an OS error.
+The tray adapter translates it into a frontend-unavailable event for the configuration editor.
+Before it displays controls, the native worker measures the dialog against the monitor's
+work area. It rebuilds an oversized form at a smaller point size so every control fits.
+This affects only the Settings window and preserves the selected Windows font face.
 
 | Thread / process | Does | Talks via |
 |---|---|---|
@@ -93,6 +105,7 @@ the popup returns. An external state change is reflected on the next open.
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |
 | `rcc-audiotap settings` (process) | SwiftUI window in an `NSApplication` with a regular activation policy; started by the menu on a worker thread, one JSON line on close | JSON snapshot file in, stdout line out |
+| Windows Settings worker | Owns the Win32 dialog, its nested picker and validation notice. The dialog uses the system font and its own DPI context. Its top-level window has no cross-thread parent. Captions and Ask continue on the Tk owner thread. | Posted messages for raise/close; the worker returns saved fields, cancellation or a native frontend failure |
 | Windows CUDA probe (process) | Run one zero-input encoder check on the cached model | daemon child, phase byte and exit status; 30 s deadline |
 | hotkey reader | Reads the helper (restart with backoff) / Windows: `GetMessage` loop for `WM_HOTKEY`; calls `Controller.hotkey_pressed()` (debounced 0.5 s → `start_manual`/`stop` commands + `notice` event) | engine commands, event queue |
 | capture reader (per source) | Reads the pipe / PortAudio callback → `on_frames` (+ frame listeners, which only enqueue) | `queue.Queue` |
@@ -217,7 +230,15 @@ subcommand exits 2 with no JSON, and a missing helper raises, both leading to a
 a separate process, so the main thread never waits on it. Effort: about 170 Swift and 170
 Python lines; the protocol is one-shot, not the two-way JSON-lines channel of
 [ADR 0011](adr/0011-stack-and-packaging-after-v0-1.md). The window is a regular-policy app
-(Dock icon while open) and needs no permission. Windows is unchanged.
+(Dock icon while open) and needs no permission.
+
+The Windows settings form for [#206](https://github.com/Galina-Blokh/rec_and_cc/issues/206)
+uses standard Win32 buttons, edit fields and combo boxes. Their accessible names and control
+patterns come from the Win32 UI Automation proxy. The dialog manager handles Tab, mnemonics,
+Enter and Escape. Each editable
+field follows its label in the dialog template. The form returns values through the same
+settings contract as the macOS helper. It retains configured languages outside the three
+checkboxes and displays an existing custom model without adding it to the allowed models.
 
 ### Detection = who is doing audio I/O, not "is there sound"
 Core Audio reports per process whether input or output is running
@@ -325,6 +346,16 @@ tuned on seeded syllabic speech, a brown-noise fan and 2/4/8-talker babble
 Not yet: live level meters, caption priority by sensitivity.
 
 ### Two tracks → speaker labels for free
+
+A system source that requires asynchronous scope confirmation can start alongside the
+mic. Its converter stages the first audio blocks until the recorder knows the scope.
+If confirmation fails, the recorder discards those blocks and reuses the writer and
+original clock for system-wide output. The UI reports which output was available.
+
+When a media source can capture one process tree and a different call app joins,
+the recorder confirms the system-wide replacement before switching. The session
+records the effective transition as `app→all` and the UI reports it. If the replacement
+fails, the original tree continues and the UI names the call it could not include.
 
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks

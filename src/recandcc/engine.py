@@ -907,6 +907,8 @@ class Engine:
                 self._rec.started = self.clock()
                 self._rec.room_mic = mic_source is not None
         self._check_private_folder()
+        if not self._stop_evt.is_set():
+            self._check_scope_notice()
         if self.on_session_start:
             try:
                 self.on_session_start(session)
@@ -926,11 +928,19 @@ class Engine:
             return
         try:
             upgrade(app, target=target)
-            take = getattr(self.recorder, "scope_notice", None)
-            if (notice := take() if take is not None else None) is not None:
-                self._notice(*notice)
+            self._check_scope_notice()
         except Exception:
             log.exception("could not add the microphone to the running session")
+
+    def _check_scope_notice(self) -> None:
+        take = getattr(self.recorder, "scope_notice", None)
+        try:
+            notice = take() if take is not None else None
+        except Exception:
+            log.debug("scope_notice failed", exc_info=True)
+            return
+        if notice is not None:
+            self._notice(*notice)
 
     def _do_discard(self) -> None:
         """Stop the current session and delete it (the user chose not to keep it)."""

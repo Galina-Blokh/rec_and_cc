@@ -470,7 +470,8 @@ def _fake_autostart(monkeypatch, module) -> None:
     monkeypatch.setattr(module.autostart, "enable", lambda: state.update(on=True))
 
 
-def test_tray_toggles_keep_hand_edits(tmp_path, monkeypatch):
+@pytest.mark.parametrize("foreign_login", [False, True])
+def test_tray_toggles_keep_hand_edits(tmp_path, monkeypatch, foreign_login):
     stubs = {
         "pystray": types.SimpleNamespace(Icon=None, MenuItem=None, Menu=None),
         "PIL": types.SimpleNamespace(Image=None, ImageDraw=None),
@@ -486,12 +487,27 @@ def test_tray_toggles_keep_hand_edits(tmp_path, monkeypatch):
         app.ctrl, app.cfg, app._live_id = ctrl, ctrl.cfg, None
         app.captions = types.SimpleNamespace(post=lambda *_a: None)
         _fake_autostart(monkeypatch, tray)
+        app._login_enabled = False
+        notices = []
+        app._notify = lambda title, message: notices.append((title, message))
+        if foreign_login:
+
+            def conflict():
+                raise tray.autostart.LoginEntryConflict()
+
+            monkeypatch.setattr(tray.autostart, "enable", conflict)
+        original_login = _kept(path).get("autostart")
         app._toggle_captions()
         _join()
         app._toggle_login(False)
         _join()
         data = _kept(path)
-        assert data["live_captions"] is False and data["autostart"] is True
+        assert data["live_captions"] is False
+        if foreign_login:
+            assert data.get("autostart") == original_login and not app._login_enabled
+            assert notices == [("Launch at login", str(tray.autostart.LoginEntryConflict()))]
+        else:
+            assert data["autostart"] is True and app._login_enabled
     finally:
         sys.modules.pop("recandcc.ui.tray", None)  # don't leak the module built on stubs
 
@@ -834,7 +850,10 @@ def test_cli_autostart_failed_save_leaves_the_file_and_login_item(
     assert "launch at login not changed" in capsys.readouterr().err
 
 
-def test_cli_autostart_reverts_the_config_when_the_login_item_fails(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("foreign_login", [False, True])
+def test_cli_autostart_reverts_the_config_when_the_login_item_fails(
+    tmp_path, monkeypatch, capsys, foreign_login
+):
     from recandcc import autostart, cli
 
     path = tmp_path / "config.toml"
@@ -843,12 +862,17 @@ def test_cli_autostart_reverts_the_config_when_the_login_item_fails(tmp_path, mo
     _fake_login_item(monkeypatch, autostart)
 
     def broken():
+        if foreign_login:
+            raise autostart.LoginEntryConflict()
         raise OSError("launchctl failed")
 
     monkeypatch.setattr(autostart, "enable", broken)
     assert cli.cmd_autostart(types.SimpleNamespace(action="on")) == 1
     assert tomllib.loads(path.read_text())["autostart"] is False  # still matches the OS
-    assert "Can't change launch at login" in capsys.readouterr().err
+    message = capsys.readouterr().err
+    assert "Can't change launch at login" in message
+    if foreign_login:
+        assert str(autostart.LoginEntryConflict()) in message
 
 
 @pytest.mark.parametrize(

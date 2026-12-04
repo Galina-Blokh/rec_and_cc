@@ -1717,3 +1717,12 @@ def test_a_room_upgrade_that_keeps_all_system_audio_shows_one_notice():
     h.mon.procs = [ZOOM]
     h.run(4)
     assert h.notices.count("Recording all system audio") == 1
+
+
+def test_initial_scope_notice_shown_once_after_start():
+    h = _room_harness()
+    notices = [("Recording all system audio", "Computer output is being recorded.")]
+    h.rec.scope_notice = lambda: notices.pop() if notices else None
+    h.mon.procs = [ZOOM]
+    h.run(5)
+    assert h.rec.starts and h.notices.count("Recording all system audio") == 1

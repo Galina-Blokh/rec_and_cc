@@ -50,6 +50,9 @@ docs/                           this documentation
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.
 
+To build the portable Windows x64 interpreter and runtime wheels, follow
+[ADR 0015](adr/0015-windows-runtime.md).
+
 ## Pull requests and AI review
 
 Changes go through pull requests, not straight to `main`:
@@ -164,6 +167,9 @@ watch the Windows number in CI.
 
 ## Useful commands while developing
 
+For a Windows release, follow the [Authenticode verification procedure](windows-signing.md)
+to check publisher identity, timestamps and the final file digest.
+
 The user-facing `recandcc` subcommands are documented in the README's
 [Command line](../README.md#command-line) section; the list below is developer-only.
 
@@ -262,6 +268,27 @@ the appendix filters at desktop and phone widths. This edition requires a collec
 with no matching saved Claude sessions. That was the case for the December snapshot, so its
 cost estimate is unavailable. New usage data needs a separate pricing and privacy review.
 Keep raw inputs, API caches and the release metadata private.
+
+## Windows process-loopback hardware check
+
+On Windows 11, the following optional test opens and starts a process-loopback client
+twice for a new idle child owned by the test. It stops before the first packet read.
+
+```powershell
+$env:RECANDCC_TEST_PROCESS_AUDIO = "1"
+uv run pytest -m slow tests/test_windows_process_activation.py
+Remove-Item Env:RECANDCC_TEST_PROCESS_AUDIO
+```
+
+The packet reader requests shared 16 kHz mono PCM. If Windows rejects that format,
+it activates a new client with the shared 44.1 kHz stereo PCM format and zero
+duration used in the [Microsoft sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/ApplicationLoopback/cpp/LoopbackCapture.cpp).
+Each packet carries its frame count, native flags, device position and QPC timestamp.
+A full application queue ends the current capture attempt without delaying Windows.
+The converter brackets the native QPC against the recorder's monotonic clock. It
+uses arrival and device-frame progress for a bad timestamp and pads timed gaps in
+bounded float32 blocks. The timeline tests cover independent clock origins and
+packet arrivals before previously emitted silence.
 
 ## Third-party licences (transcript export)
 

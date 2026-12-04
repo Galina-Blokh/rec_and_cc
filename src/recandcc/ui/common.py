@@ -188,11 +188,44 @@ def recent_transcripts(output_dir: Path, n: int = RECENT_COUNT) -> list[Path]:
         return []
 
 
+def sessions_newest_first(day: Path) -> list[Path]:
+    """Order a single day by recording time even when the folder was renamed."""
+
+    def started(folder: Path) -> str:
+        try:
+            return SessionInfo.load(folder).started_at.strftime("%H%M%S%f")
+        except (AttributeError, OSError, ValueError, KeyError, TypeError):
+            return folder.name.removeprefix(f"{day.name}_").partition("_")[0].ljust(12, "0")
+
+    if day.is_symlink() or day.is_junction():
+        return []
+    try:
+        return sorted(
+            (d for d in day.iterdir() if not d.is_symlink() and not d.is_junction() and d.is_dir()),
+            key=started,
+            reverse=True,
+        )
+    except OSError:
+        return []
+
+
+def open_session_async(directory: Path | str, opener, *, live: bool = False) -> None:
+    """Resolve a cached meeting off the UI thread before opening its transcript or live folder."""
+
+    def run() -> None:
+        try:
+            folder = SessionInfo.locate(Path(directory))
+            md = folder / "transcript.md"
+            opener(folder if live and not md.exists() else md)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log.warning("could not locate meeting to open (%s)", type(e).__name__)
+
+    threading.Thread(target=run, daemon=True, name="open-meeting").start()
+
+
 def latest_finished_session(output_dir: Path) -> Path | None:
-    """The transcript.md of the session that started last and has a transcript.json (a live
-    or still-transcribing one has only transcript.md). Walks <day>/<time>_<app> folders newest
-    first by name, not mtime (a re-transcribed old session isn't "latest"), and stops at the
-    first hit, so a big or synced library isn't scanned. Unreadable entries are skipped."""
+    """The newest completed transcript by recording time, scanning one day at a time.
+    A live or still-transcribing meeting has no transcript.json yet."""
 
     def names(directory: Path) -> list[Path]:
         try:
@@ -201,7 +234,7 @@ def latest_finished_session(output_dir: Path) -> Path | None:
             return []
 
     for day in names(Path(output_dir)):
-        for session in names(day):
+        for session in sessions_newest_first(day):
             try:
                 if (session / "transcript.json").is_file() and not (
                     session / SessionInfo.DISCARD_MARKER
@@ -215,7 +248,7 @@ def latest_finished_session(output_dir: Path) -> Path | None:
 def transcript_label(path: Path) -> str:
     """'2026-10-26 14:03 zoom-us' from .../2026-10-26/140312_zoom-us/transcript.md"""
     day, sess = path.parent.parent.name, path.parent.name
-    hhmmss, _, slug = sess.partition("_")
+    hhmmss, _, slug = sess.removeprefix(f"{day}_").partition("_")
     t = f"{hhmmss[:2]}:{hhmmss[2:4]}" if len(hhmmss) >= 4 and hhmmss[:4].isdigit() else hhmmss
     return f"{day} {t} {slug}".strip()
 
@@ -513,6 +546,7 @@ class Controller:
         # the key succeeds (retried on every refresh); a reload never overwrites them.
         self._unsaved: set[str] = set()  # guarded by _dirty_lock
         self._settings_lock = threading.Lock()  # one settings window at a time
+        self._settings_thread: threading.Thread | None = None
         self._lang_lock = threading.Lock()  # transcription.languages + its raw spelling
         self._summaries = None  # SummaryQueue, created on the first summary
         self._cloud_warned: set[Path] = set()  # cloud-synced output dirs already warned about
@@ -632,7 +666,7 @@ class Controller:
             parsed = hotkey_mod.parse_hotkey(text)
         except hotkey_mod.HotkeyError as e:
             log.warning("invalid hotkey %r: %s", text, e)
-            self.events.put(("notice", "Shortcut not set", f"{e} — change `hotkey` in settings"))
+            self.events.put(("notice", "Shortcut not set", f"{e} — change `hotkey` in config.toml"))
             return
         if parsed is None:
             log.info("global shortcut disabled")
@@ -663,9 +697,9 @@ class Controller:
             label, self._hotkey_label = self._hotkey_label, ""
         log.warning("global shortcut %s not available (%s): %s", label, kind, message)
         if kind == "taken":
-            text = f"Shortcut {label} is used by another app — change `hotkey` in settings"
+            text = f"Shortcut {label} is used by another app — change `hotkey` in config.toml"
         else:
-            text = f"Shortcut {label} could not be registered — change `hotkey` in settings"
+            text = f"Shortcut {label} could not be registered — change `hotkey` in config.toml"
         self.events.put(("notice", "Shortcut unavailable", text))
 
     def hotkey_pressed(self) -> None:
@@ -793,8 +827,17 @@ class Controller:
                     busy=lambda: self.engine.state.status != IDLE,  # never during a recording
                     needs_key=self._summary_needs_key,
                     on_done=self._summary_finished,
+                    on_move=self._summary_moved,
                 )
         summaries.submit(directory, announce=announce)
+
+    def _summary_moved(self, old: Path, new: Path) -> None:
+        def reindex() -> None:
+            self._index_session(old)
+            self._index_session(new)
+
+        threading.Thread(target=reindex, daemon=True, name="search-move").start()
+        self.refresh_async(force=True)
 
     def _summary_finished(self, directory: Path, written: bool, announce: bool) -> None:
         """SummaryQueue's callback (summary thread) after each job. A summary the user asked for
@@ -808,7 +851,12 @@ class Controller:
         try:  # session.json only: the summary thread shouldn't wait on a transcript read
             meeting = session_title(SessionInfo.load(Path(directory)))
         except Exception:  # noqa: BLE001 - the title is only for the notice's wording
-            meeting = Path(directory).name
+            folder = Path(directory)
+            meeting = (
+                transcript_label(folder / "transcript.md")
+                if folder.name.startswith(f"{folder.parent.name}_")
+                else folder.name
+            )
         if written:
             self.events.put(("summary_ready", Path(directory) / SUMMARY_NAME, meeting))
         else:
@@ -866,18 +914,31 @@ class Controller:
         return None
 
     def note_action_async(
-        self, directory: Path, action: str, title: str = "", reopen: bool = True
+        self,
+        directory: Path,
+        action: str,
+        title: str = "",
+        reopen: bool = True,
+        *,
+        session_id: str | None = None,
     ) -> None:
         """Rename (``action="rename"``), delete or summarize a session off the UI thread, then
         post a notice and a fresh ``notes`` list (not with ``reopen=False``, which the "Summarize
         a meeting…" picker passes). "summarize" queues summary.md (local LLM), also when
         ``summary.enabled`` is off: the summary appears when the queue gets to it."""
 
-        def run() -> None:
+        def run(directory: Path) -> None:
             from .notes import delete_notice, delete_session, rename_session, scan_notes
 
             if action not in ("rename", "delete", "summarize"):
                 log.error("unknown meeting action %r", action)
+                return
+            try:
+                directory = SessionInfo.locate(directory, session_id)
+            except (OSError, ValueError, KeyError, TypeError):
+                self.events.put(
+                    ("notice", "Meeting unavailable", "Refresh Meeting notes and try again.")
+                )
                 return
             if why := self.note_busy(directory):
                 self.events.put(("notice", "Can't change this meeting", why))
@@ -909,7 +970,7 @@ class Controller:
                 with self._notes_scanning:  # one scan at a time, after a running one (fresh list)
                     self.events.put(("notes", scan_notes(self.cfg.output_dir)))
 
-        threading.Thread(target=run, daemon=True, name="notes-action").start()
+        threading.Thread(target=run, args=(directory,), daemon=True, name="notes-action").start()
 
     @staticmethod
     def _prune_voices() -> None:
@@ -962,16 +1023,20 @@ class Controller:
             return None
         from . import sample
 
-        return sample.find_clip(directory, label)
+        try:
+            return sample.find_clip(SessionInfo.locate(directory), label)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def speakers_async(self, directory: Path) -> None:
         """List the session's speakers that have voice data, with their first lines; posts
         ``("speakers", directory, [(label, lines)])`` (the exception if it failed)."""
 
-        def run() -> None:
+        def run(directory: Path) -> None:
             try:
-                from ..models import SessionInfo
                 from ..transcribe import voices
+
+                directory = SessionInfo.locate(directory)
 
                 # the transcript (maybe cloud-synced) is read outside any lock
                 lines = voices.session_speakers(directory)
@@ -982,7 +1047,7 @@ class Controller:
                 result = e
             self.events.put(("speakers", directory, result))
 
-        threading.Thread(target=run, daemon=True, name="speakers").start()
+        threading.Thread(target=run, args=(directory,), daemon=True, name="speakers").start()
 
     def name_speaker_async(self, directory: Path, label: str, name: str) -> None:
         """Name a speaker through the same function as ``recandcc name-speaker``; posts
@@ -1848,7 +1913,19 @@ class Controller:
             finally:
                 self._settings_lock.release()
 
-        threading.Thread(target=run, daemon=True, name="settings-window").start()
+        self._settings_thread = threading.Thread(target=run, daemon=True, name="settings-window")
+        try:
+            self._settings_thread.start()
+        except RuntimeError:
+            self._settings_lock.release()
+            raise
+
+    def close_settings_and_wait(self) -> None:
+        """Cancel an open dialog and wait briefly for a pending Save after the tray loop."""
+        close_settings()
+        thread = self._settings_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
     def apply_settings(self, updates: dict) -> None:
         """Make settings live in memory (any thread; no file I/O, the caller saves them)."""

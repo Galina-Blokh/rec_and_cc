@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ..models import SessionInfo, TriggerKind, discard_session
-from .common import as_str, fmt_elapsed
+from .common import as_str, fmt_elapsed, sessions_newest_first, transcript_label
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +45,12 @@ class Note:
     has_transcript: bool = False
     has_summary: bool = False
     excerpt: str = ""  # first lines of summary.md, for display only (never logged)
+    session_id: str | None = None
+
+    def act(self, callback, action: str, *args, **kwargs) -> None:
+        if self.session_id is not None:
+            kwargs["session_id"] = self.session_id
+        callback(self.directory, action, *args, **kwargs)
 
 
 def session_title(info: SessionInfo) -> str:
@@ -53,7 +59,11 @@ def session_title(info: SessionInfo) -> str:
         return info.title
     if info.trigger_app:
         return info.trigger_app
-    return "Manual recording" if info.trigger_kind == TriggerKind.MANUAL else info.directory.name
+    if info.trigger_kind == TriggerKind.MANUAL:
+        return "Manual recording"
+    if info.directory.name.startswith(f"{info.directory.parent.name}_"):
+        return transcript_label(info.directory / TRANSCRIPT_MD).partition(" ")[2]
+    return info.directory.name
 
 
 def summary_excerpt(text: str, limit: int = EXCERPT_CHARS) -> str:
@@ -116,6 +126,7 @@ def load_note(directory: Path) -> Note | None:
     if duration is None and info.ended_at is not None:
         duration = max(0.0, (info.ended_at - info.started_at).total_seconds())
     note = Note(d, session_title(info), info.started_at, duration, info.transcribed)
+    note.session_id = info.id
     note.speakers, note.languages = speakers, languages
     note.has_transcript = (d / TRANSCRIPT_MD).exists()
     try:
@@ -135,12 +146,13 @@ def _newest_dirs(path: Path):
 
 def scan_notes(output_dir: Path, limit: int = NOTES_LIMIT) -> list[Note]:
     """The newest ``limit`` sessions under <output_dir>/<day>/<session>/, newest first.
-    Folder names sort by time (<day>/<HHMMSS>_<app>), so it walks them newest first and
-    stops once ``limit`` are read; links out of ``output_dir`` are skipped. Blocking: call
-    it off the UI thread."""
+    Reads each day's recording times first and limits expensive transcript/excerpt reads.
+    Blocking: call it off the UI thread."""
     notes: list[Note] = []
     for day in _newest_dirs(Path(output_dir)):
-        for d in _newest_dirs(day):
+        if len(notes) >= limit:
+            break
+        for d in sessions_newest_first(day):
             if len(notes) >= limit:
                 break
             if inside(d, output_dir) and (note := load_note(d)):
@@ -179,7 +191,18 @@ def note_actions(note: Note) -> list[str]:
 def action_target(note: Note, action: str) -> Path:
     """The file or folder an "Open…" / "Reveal folder" action opens."""
     names = {"Open transcript": TRANSCRIPT_MD, "Open summary": SUMMARY_MD}
-    return note.directory / names[action] if action in names else note.directory
+    directory = (
+        SessionInfo.locate(note.directory, note.session_id) if note.session_id else note.directory
+    )
+    return directory / names[action] if action in names else directory
+
+
+def open_note(note: Note, action: str, opener) -> None:
+    """Open a row from a previous scan only when its session identity still matches."""
+    try:
+        opener(action_target(note, action))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.warning("could not locate meeting to open (%s)", type(e).__name__)
 
 
 def summary_choices(notes: list[Note]) -> list[Note]:
@@ -269,6 +292,8 @@ def delete_session(directory: Path, output_dir: Path) -> str:
     if not inside(d, output_dir):
         log.warning("refusing to delete %s: not a folder inside the output folder", d.name)
         return "refused"  # never follow a link out of output_dir
+    if not d.is_dir():
+        return "failed"
     if can_trash():
         moved = move_to_trash(d)
         if not d.exists():
@@ -359,14 +384,14 @@ def run_dialogs(notes: list[Note], ask, act, open_) -> None:
     if action == "Rename…":
         out = ask(rename_script(note))  # "button returned:Rename, text returned:<title>"
         if out.startswith("button returned:Rename"):
-            act(note.directory, "rename", out.partition("text returned:")[2])
+            note.act(act, "rename", out.partition("text returned:")[2])
     elif action == "Delete…":
         if ask(delete_script(note)).startswith("button returned:Delete"):
-            act(note.directory, "delete")
+            note.act(act, "delete")
     elif action == SUMMARIZE and action in note_actions(note):
-        act(note.directory, "summarize", reopen=False)  # the summary announces itself: no list
+        note.act(act, "summarize", reopen=False)  # the summary announces itself: no list
     elif action in note_actions(note):
-        open_(action_target(note, action))
+        open_note(note, action, open_)
 
 
 def run_summary_pick(notes: list[Note], ask, act) -> None:
@@ -376,7 +401,7 @@ def run_summary_pick(notes: list[Note], ask, act) -> None:
     choices = summary_choices(notes)
     i = chosen_index(ask(list_script(choices, **SUMMARY_PICK)), len(choices))
     if i is not None:
-        act(choices[i].directory, "summarize", reopen=False)
+        choices[i].act(act, "summarize", reopen=False)
 
 
 def chosen_index(output: str, count: int) -> int | None:
