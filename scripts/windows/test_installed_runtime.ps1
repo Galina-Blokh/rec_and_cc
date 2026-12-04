@@ -41,8 +41,8 @@ try {
     $recordings = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('RecAndCC QA ' + [char]0x05d1)
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     $expected = '"' + (Join-Path $installRoot 'RecAndCC.exe') + '" run'
-    $previous, $current = Get-Content -Raw "$PSScriptRoot/builds.json" | ConvertFrom-Json
-    Assert-Guest ($previous.revision -ne $current.revision) 'two distinct Git builds'
+    $previous, $current = (Get-Content -Raw "$PSScriptRoot/builds.json" | ConvertFrom-Json)
+    Assert-Guest ($previous.slot -ceq 'previous' -and $current.slot -ceq 'current' -and $previous.revision -ne $current.revision) 'two distinct Git builds in order'
     Assert-Guest (!(Test-Path -LiteralPath $installRoot)) 'fresh profile'
     Assert-Guest (!(Get-Command python.exe,uv.exe -ErrorAction SilentlyContinue)) 'standalone PATH'
     $hf = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cache/huggingface/hub'
