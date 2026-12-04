@@ -383,8 +383,8 @@ class ExportConfig:
 class Config:
     output_dir: Path = field(default_factory=lambda: DEFAULT_OUTPUT_DIR)
     autostart: bool = False
-    # Global start/stop shortcut. ⌃⌥R by default: ⌘⇧R would override Chrome/Safari shortcuts.
-    hotkey: str = "<ctrl>+<alt>+r"
+    # Keep ⌘⇧R available on macOS. Windows uses the owner's requested Ctrl+Shift+R (#5).
+    hotkey: str = "<ctrl>+<shift>+r" if sys.platform == "win32" else "<ctrl>+<alt>+r"
     # Floating captions window while recording (needs transcription.live).
     live_captions: bool = True
     detection: DetectionConfig = field(default_factory=DetectionConfig)

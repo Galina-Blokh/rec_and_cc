@@ -1,9 +1,9 @@
-"""Windows tray wiring that needs no display: the "Search transcripts…" item, ``search``
-events reaching the Tk search window, and that window's submit/open hooks; the export and
-"Delete audio after" items. pystray and Pillow are stubbed; the Tk widgets themselves are
-checked by hand on Windows.
+"""Windows tray menu snapshots, native popup hooks and controller actions.
 
-Stories: US-03, US-11, US-15, US-20, US-25, US-28.
+The portable tests stub pystray and Pillow, including language selection, search,
+exports and retention. Windows also checks the installed Win32 backend hook.
+
+Stories: US-03, US-11, US-15, US-18, US-19, US-20, US-25, US-28.
 """
 
 from __future__ import annotations
@@ -17,6 +17,9 @@ from datetime import datetime
 
 import pytest
 
+from recandcc.config import Config
+from recandcc.engine import IDLE, EngineState
+from recandcc.models import Mode
 from recandcc.search import Hit
 
 
@@ -62,25 +65,38 @@ class FakeWindow:
 
 def _app(tray):
     app = tray.TrayApp.__new__(tray.TrayApp)  # only the search wiring: no icon or runtime
-    app.ctrl = types.SimpleNamespace(events=queue.Queue())
+    app.cfg = Config()
+    app._login_enabled = False
+    app.ctrl = types.SimpleNamespace(
+        events=queue.Queue(), engine=types.SimpleNamespace(state=EngineState(IDLE, Mode.OFF))
+    )
     app._live_id, app.notices, app.search = None, [], FakeWindow()
     app._summary_open, app._naming_lock = False, threading.Lock()
     app._notify = lambda title, msg: app.notices.append((title, msg))
     return app
 
 
-def test_record_now_and_live_transcript_follow_state_after_menu_creation(tray):
+def test_open_popup_keeps_its_snapshot_and_rebuild_follows_state(tray):
     app = _app(tray)
-    state = types.SimpleNamespace(status=tray.RECORDING)
+    state = EngineState(tray.RECORDING, Mode.AUTO)
     app.ctrl.engine = types.SimpleNamespace(state=state)
     app._live_dir = None
-    items = {i[0]: i for i in app._menu() if i and isinstance(i[0], str)}
+    popup = app._menu()
+    items = {i[0]: i for i in popup if i and isinstance(i[0], str)}
     record_visible = items["Record now"].kw["visible"]
     live_enabled = items["Open live transcript"].kw["enabled"]
     assert not record_visible(None)
     assert not live_enabled(None)
 
-    state.status = tray.PROMPTING
+    app.ctrl.engine.state = EngineState(tray.PROMPTING, Mode.ASK)
+    observed = []
+    app.ctrl.status_line = lambda shown: observed.append(shown)
+    app.ctrl.engine.record_from_menu = observed.append
+    popup[0][0](None)  # status line
+    next(i[1] for i in popup if i and callable(i[0]) and i[1] is not None)()
+    assert observed[0] is state and observed[1] is state
+    assert not record_visible(None)  # the open popup keeps its original snapshot
+    record_visible = next(i for i in app._menu() if i and i[0] == "Record now").kw["visible"]
     app._live_dir = "live-session"
     assert record_visible(None)
     assert live_enabled(None)
@@ -230,9 +246,21 @@ def test_export_item_runs_the_controller_export(tray):
     assert app.notices == [("Export", "Saved transcript.docx")]  # the tray's notify path
 
 
+def test_any_language_selects_automatic_detection(tray):
+    app = _app(tray)
+    app.cfg.transcription.languages = ["en"]
+    selected = []
+    app.ctrl.toggle_language = selected.append
+    (build,) = next(item[1] for item in app._menu() if item and item[0] == "Languages")
+    any_language = next(item for item in build() if item[0] == "Any language")
+    assert any_language.kw["enabled"] and not any_language.kw["checked"](None)
+    any_language[1]()
+    assert selected == [""]
+
+
 def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     app = _app(tray)
-    app.cfg = types.SimpleNamespace(transcription=types.SimpleNamespace(audio_retention_days=0))
+    app.cfg.transcription.audio_retention_days = 0
     saved: list[int] = []
 
     def set_retention(days):
@@ -245,7 +273,7 @@ def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     submenu = {i[0]: i[1] for i in app._menu() if i and isinstance(i[0], str)}
 
     def rows():
-        (build,) = submenu["Delete audio after"]  # a callable menu, rebuilt on each update
+        (build,) = submenu["Delete audio after"]  # a callable menu, rebuilt on each open
         return {i[0]: i for i in build()}
 
     def checked():
@@ -255,7 +283,7 @@ def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     assert all(i.kw["radio"] for i in rows().values())
     rows()["30 days"][1]()
     assert saved == [30]
-    assert refreshed == [1]  # the cached Win32 menu is rebuilt at once
+    assert refreshed == []  # the next open materializes a fresh menu
     assert checked() == ["30 days"]
     app.cfg.transcription.audio_retention_days = 5  # set by hand in config.toml
     extra = rows()["5 days (from settings)"]
@@ -263,10 +291,132 @@ def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     assert checked() == ["5 days (from settings)"]
 
 
-def test_retention_change_event_refreshes_the_cached_menu(tray):
+def test_retention_change_event_leaves_open_menu_intact(tray):
     app = _app(tray)
     refreshed: list[int] = []
     app.icon = types.SimpleNamespace(update_menu=lambda: refreshed.append(1))
     app.ctrl.events.put(("retention_changed",))  # e.g. reverted after a failed save
     app._drain()
-    assert refreshed == [1] and app.notices == []
+    assert refreshed == [] and app.notices == []
+
+
+def test_native_popup_holds_handle_through_reentrant_notifications(tray):
+    destroyed, clicked = [], []
+    win32 = types.SimpleNamespace(WM_RBUTTONUP=9, DestroyMenu=destroyed.append)
+
+    class Base:
+        def __init__(self):
+            self._menu_handle = (1, [])
+            self.n = 1
+
+        def _create_menu(self, menu, callbacks):
+            self.n += 1
+            callbacks.append(menu)
+            return self.n
+
+        def update_menu(self):
+            pytest.fail("unexpected rebuild during tracking")
+
+        def _on_notify(self, wparam, lparam):
+            original = self._menu_handle
+            self.update_menu()
+            self._on_notify(wparam, lparam)
+            assert self._menu_handle is original
+            clicked.append(original[1][0])
+
+    state = iter(("first", "second"))
+    icon = tray._popup_icon(Base, win32, lambda: next(state))
+    icon._on_notify(0, 9)
+    icon._on_notify(0, 9)
+    icon._on_notify(0, 9)  # building the third menu raises; the previous menu still works
+    assert clicked == ["first", "second", "second"]
+    assert destroyed == [1, 2]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="real Windows pystray backend")
+def test_installed_backend_supports_popup_hook():
+    from pystray._util import win32
+    from pystray._win32 import Icon
+
+    assert all(callable(getattr(Icon, n)) for n in ("_on_notify", "_create_menu", "update_menu"))
+    assert callable(win32.DestroyMenu)
+
+
+def test_prompt_is_dispatched_to_existing_tk_owner_with_its_identity(tray):
+    app = _app(tray)
+    app.captions = FakeWindow()
+    app.ctrl.events.put(("prompt", "test app", tray.TriggerKind.MEDIA, 41))
+    app._drain()
+    assert app.captions.posted == [
+        ("prompt", app._prompt_window, "test app", tray.TriggerKind.MEDIA, 41)
+    ]
+
+
+def test_prompt_uses_toplevel_and_cancels_timer_on_close(tray, monkeypatch):
+    app = _app(tray)
+    app.cfg = types.SimpleNamespace(
+        detection=types.SimpleNamespace(ask_timeout_s=30, ask_timeout_action="record")
+    )
+    app.ctrl.engine = types.SimpleNamespace(state=types.SimpleNamespace(prompt_id=7))
+    parent = object()
+    events, buttons = [], {}
+
+    class Window:
+        def __init__(self, owner):
+            assert owner is parent
+            events.append("created")
+
+        def title(self, *_):
+            pass
+
+        def attributes(self, *_):
+            pass
+
+        def resizable(self, *_):
+            pass
+
+        def protocol(self, *_):
+            pass
+
+        def after(self, ms, command):
+            events.append("scheduled")
+            return "timer"
+
+        def after_cancel(self, token):
+            events.append(("cancel", token))
+
+        def destroy(self):
+            events.append("destroy")
+
+    class Widget:
+        def __init__(self, owner, **kwargs):
+            if "command" in kwargs:
+                buttons[kwargs["text"]] = kwargs["command"]
+
+        def pack(self, **kwargs):
+            pass
+
+    monkeypatch.setitem(
+        sys.modules,
+        "tkinter",
+        types.SimpleNamespace(Toplevel=Window, Label=Widget, Frame=Widget, Button=Widget),
+    )
+    app._answer = lambda pid, answer: events.append((pid, answer))
+    app._prompt_window(parent, "test", tray.TriggerKind.MEDIA, 3)
+    assert events == []
+    app._prompt_window(parent, "test", tray.TriggerKind.MEDIA, 7)
+    buttons["Keep"]()
+    assert events == ["created", "scheduled", (7, "record"), ("cancel", "timer"), "destroy"]
+
+
+def test_unavailable_captions_root_drops_pending_prompts(tray, monkeypatch):
+    def fail():
+        raise RuntimeError("no display")
+
+    monkeypatch.setitem(sys.modules, "tkinter", types.SimpleNamespace(Tk=fail, font=object()))
+    ui = tray.TkCaptions()
+    ui.post("prompt", None, "test", tray.TriggerKind.MEDIA, 7)
+    ui._thread.join(3)
+    assert not ui._thread.is_alive()
+    ui.post("append", [])
+    assert ui._failed and ui._q.empty()

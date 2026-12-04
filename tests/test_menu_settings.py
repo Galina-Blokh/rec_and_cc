@@ -488,7 +488,7 @@ def test_tray_toggles_keep_hand_edits(tmp_path, monkeypatch):
         _fake_autostart(monkeypatch, tray)
         app._toggle_captions()
         _join()
-        app._toggle_login()
+        app._toggle_login(False)
         _join()
         data = _kept(path)
         assert data["live_captions"] is False and data["autostart"] is True
