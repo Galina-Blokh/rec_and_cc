@@ -7,7 +7,7 @@ on:
       - ".github/workflows/windows-installer.yml"
       - "scripts/windows/**"
       - "src/recandcc/autostart.py"
-      - "src/recandcc/windows_setup.py"
+      - "src/recandcc/windows_*.py"
       - "pyproject.toml"
       - "uv.lock"
 

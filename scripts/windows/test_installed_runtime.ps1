@@ -17,6 +17,12 @@ function Run-Setup($Exe, [string[]]$Options, [bool]$ShouldPass = $true) {
     Assert-Guest (($process.ExitCode -eq 0) -eq $ShouldPass) ('setup exit, expected success=' + $ShouldPass)
     Assert-Guest ((Get-FileHash -LiteralPath $config).Hash -eq $configBeforeSetup) 'setup preserves the current configuration'
 }
+function Test-Installed($Build, [string[]]$Command) {
+    & $cli @Command | Out-Null
+    Assert-Guest ($LASTEXITCODE -eq 0) ("installed CLI runs on " + $Build.slot)
+    & "$installRoot/v-$($Build.revision)/python.exe" -I -B "$PSScriptRoot/check_installed_tray.py" (Join-Path $installRoot 'RecAndCC.exe')
+    Assert-Guest ($LASTEXITCODE -eq 0) ("installed native tray launches and exits on " + $Build.slot)
+}
 try {
     $guestProfile = [Environment]::GetFolderPath('UserProfile')
     Assert-Guest ($env:USERPROFILE -eq $guestProfile) 'guest has its own profile'
@@ -53,10 +59,7 @@ try {
     Run-Setup $first @('/TASKS=startup')
     Assert-Guest ((Get-ItemPropertyValue $runKey RecAndCC) -ceq $expected) 'stable login command'
     $cli = Join-Path $installRoot 'rcc.exe'
-    & $cli --help | Out-Null
-    Assert-Guest ($LASTEXITCODE -eq 0) 'CLI starts without development tools'
-    & "$installRoot/v-$($previous.revision)/python.exe" -I -B "$PSScriptRoot/check_installed_tray.py" (Join-Path $installRoot 'RecAndCC.exe')
-    Assert-Guest ($LASTEXITCODE -eq 0) 'installed GUI launches its native tray window and exits cleanly'
+    Test-Installed $previous @('--help')
     $seed = @'
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -93,10 +96,13 @@ import sys
 from recandcc.ui.common import untranscribed_sessions
 session, = untranscribed_sessions(Path(sys.argv[1]))
 assert session.id == '120000_manual' and (session.directory / 'others.wav').stat().st_size > 32000
+session.transcribed = True  # keep the test audio and avoid inference during the tray smoke
+session.save()
 '@
     & "$installRoot/v-$($current.revision)/python.exe" -I -B -c $discover $recordings
     Assert-Guest ($LASTEXITCODE -eq 0) 'new runtime pending-session scan finds the session and track'
     Assert-Guest ((Get-ItemPropertyValue $runKey RecAndCC) -ceq $expected) 'login survives upgrade'
+    Test-Installed $current @('autostart','on')
     Run-Setup $first @()
     Assert-Guest ((Get-Content -Raw "$installRoot/current.txt").Trim() -eq ('v-' + $previous.revision)) 'rollback selects previous revision'
     $uninstall = Join-Path $installRoot 'unins000.exe'
@@ -111,6 +117,7 @@ assert session.id == '120000_manual' and (session.directory / 'others.wav').stat
     Run-Setup $uninstall @()
     Assert-Guest (!(Test-Path -LiteralPath $cli)) 'damaged runtime can be removed'
     Assert-Guest ((Get-ItemPropertyValue $runKey RecAndCC) -ceq $foreign) 'foreign login entry retained'
+    Assert-Guest ((Get-Item -LiteralPath "$recordings/2026-01-01/120000_manual/others.wav").Length -gt 32000) 'session audio survives removal'
     foreach ($file in $sentinels) { Assert-Guest ([IO.File]::ReadAllText($file) -ceq 'synthetic') 'adjacent or user data retained' }
     [IO.File]::WriteAllText((Join-Path $results 'passed'), 'yes')
 } catch {
