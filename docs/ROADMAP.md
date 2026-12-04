@@ -49,7 +49,8 @@ acceptance criteria.
       silicon; Windows/Linux on the CPU through ONNX Runtime), the meeting notes view and
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
 - [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
-      The baseline two-track recording missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). See [the Windows 11 measurements,
+      The baseline two-track recording missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). With the proposed fixes,
+      two markers ten minutes apart each had a 100 ms offset in the final WAVs. See [the Windows 11 measurements,
       proposed fixes and open checks](EVALUATION.md#windows-11-hardware), including endpoint switching, a fresh login and an external call. The owner can prioritize
       [per-app capture](https://github.com/Galina-Blokh/rec_and_cc/issues/209),
       [native settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206),

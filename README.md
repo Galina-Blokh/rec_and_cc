@@ -121,7 +121,7 @@ The menu-bar icon shows the state:
 | ⏳ | Transcriptions in progress (number = queued sessions) |
 | ⚠️ (prefix) | A needed permission is missing |
 
-The list covers the macOS menu bar and the Windows tray. See the [Windows hardware results](docs/EVALUATION.md#windows-11-hardware) for the native menu and tested shortcut.
+These menu items are available on macOS and Windows unless marked *macOS only*. See the [Windows hardware results](docs/EVALUATION.md#windows-11-hardware) for the native menu and tested shortcut.
 - **Record now** (Windows tray, only while an Ask prompt is pending): answers it with "record".
 - **Mode → Off / Ask / Auto**
 - **Start recording / Stop recording  ⌃⌥R**: manual control. A manual recording only stops
@@ -563,8 +563,9 @@ Windows, delete the folders listed in the table above.
 RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified Chrome
 media detection, microphone capture and default-output WASAPI loopback. Windows records
 the full default output. In the baseline WAVs, matching tones were 0.4–0.5 s apart (target 0.25 s).
-A separate ten-minute capture-source check showed 0.303 s of offset growth; long-session final WAVs remain unmeasured.
-Headset and endpoint changes, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+In a 613-second recording with the proposed startup and resume fixes, the system tone led the microphone
+by 100 ms at both ends of a ten-minute interval (20 ms measurement resolution).
+Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 [The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep.
 For checkouts without [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a held menu can lose clicks.
