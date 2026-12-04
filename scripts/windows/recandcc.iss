@@ -34,8 +34,8 @@ DefaultDirName={userpf}\RecAndCC\App
 DisableDirPage=yes
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.22000
 UninstallDisplayIcon={app}\RecAndCC.exe
 DefaultGroupName=RecAndCC
@@ -54,10 +54,11 @@ OutputBaseFilename=RecAndCC-{#ProductVersion}-x64-UNSIGNED-TEST-ONLY
 Name: "startup"; Description: "Launch RecAndCC when I sign in"; Flags: unchecked
 
 [Files]
-Source: "{#SourcePath}\check_install.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourcePath}\check_install.py"; Flags: dontcopy
 Source: "{#Stage}\{#VersionDir}\*"; DestDir: "{app}\{#VersionDir}"; Flags: recursesubdirs ignoreversion
 Source: "{#Stage}\RecAndCC.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\rcc.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Activate a revision only after every file it needs has been copied.
 Source: "{#Stage}\current.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -178,10 +179,14 @@ begin
   if CompareText(ExpandConstant('{app}'), FixedDir) <> 0 then begin
     Result := 'Use the default per-user installation directory.'; Exit;
   end;
-  ExtractTemporaryFiles('{app}\{#VersionDir}\*');
-  ExtractTemporaryFile('check_install.py');
-  Staged := ExpandConstant('{tmp}') + '\{app}\{#VersionDir}\python.exe';
-  Result := CheckInstallPaths(Staged, ExpandConstant('{tmp}\check_install.py'));
+  try
+    ExtractTemporaryFiles('{app}\{#VersionDir}\*');
+    ExtractTemporaryFile('check_install.py');
+    Staged := ExpandConstant('{tmp}') + '\{app}\{#VersionDir}\python.exe';
+    Result := CheckInstallPaths(Staged, ExpandConstant('{tmp}\check_install.py'));
+  except
+    Result := 'Could not unpack the preflight tools. Check free disk space and retry setup.';
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

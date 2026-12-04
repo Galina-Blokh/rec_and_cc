@@ -10,7 +10,7 @@ Release signatures and clean-machine acceptance are still tracked in
 [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 
 Build the portable runtime at `<stage>\v-<40-digit-commit>`. Put the compiled launchers
-`RecAndCC.exe`, `rcc.exe`, and a UTF-8 `current.txt` containing that directory's name in
+`RecAndCC.exe`, `rcc.exe`, and a UTF-8 `current.txt` without a BOM containing that directory's name in
 `<stage>`. Use the SHA-256-verified Inno Setup 7.1.1 x64 compiler
 (`8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0` is the installer
 digest). Compile with a new, empty output directory:
@@ -44,5 +44,6 @@ runtime even if its interpreter or the user's configuration no longer works.
 Uninstall removes the installed program files and Start menu shortcut. Recordings,
 transcripts, settings, models, voice profiles, the shared Hugging Face cache and the
 adjacent optional CUDA installation remain. For permanent deletion of personal data,
-use `rcc.exe voices delete --all` before uninstalling and follow the Windows locations
+use `& "$env:LOCALAPPDATA\Programs\RecAndCC\App\rcc.exe" voices delete --all`
+before uninstalling and follow the Windows locations
 in the [README](../README.md#delete-everything).

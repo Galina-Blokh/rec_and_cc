@@ -10,12 +10,19 @@ from pathlib import Path
 import pytest
 
 ISCC = os.environ.get("RCC_TEST_ISCC")
-pytestmark = pytest.mark.skipif(
-    not ISCC, reason="set RCC_TEST_ISCC to the verified Inno 7 compiler"
-)
 RECIPE = Path(__file__).parents[1] / "scripts/windows/recandcc.iss"
 
 
+def test_runtime_and_setup_use_the_launchers_mutex_names():
+    launcher = RECIPE.with_name("Launcher.cs").read_text(encoding="utf-8")
+    setup = RECIPE.read_text(encoding="utf-8")
+    assert 'prefix = @"Global\\RecAndCC." + sid + "."' in launcher
+    for role in ("Setup", "Runtime"):
+        assert f'prefix + "{role}"' in launcher
+        assert f"'Global\\RecAndCC.' + UserSid('') + '.{role}'" in setup
+
+
+@pytest.mark.skipif(not ISCC, reason="set RCC_TEST_ISCC to the verified Inno 7 compiler")
 @pytest.mark.parametrize("case", ["valid", "bad-character", "wrong-pointer", "missing-python"])
 def test_recipe_requires_consistent_stage(tmp_path, case):
     revision = ("z" if case == "bad-character" else "a") * 40
