@@ -129,7 +129,8 @@ PREFIX = "rcc-sample-"
 def sweep_stale(root: Path | None = None) -> None:
     """Remove ``rcc-sample-*`` folders the user owns, left in the temp dir by a crash."""
     try:
-        uid = os.getuid() if hasattr(os, "getuid") else None
+        getuid = getattr(os, "getuid", None)
+        uid = getuid() if getuid is not None else None
         for d in Path(root or tempfile.gettempdir()).glob(PREFIX + "*"):
             if d.is_dir() and not d.is_symlink() and (uid is None or d.stat().st_uid == uid):
                 shutil.rmtree(d, ignore_errors=True)

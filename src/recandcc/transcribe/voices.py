@@ -142,6 +142,8 @@ def _lock_windows(f) -> None:
 
 def _lock_posix(f) -> None:
     """flock with a deadline (LOCK_WAIT_S), like Windows: a stuck CLI must not wedge the app."""
+    if os.name == "nt":
+        raise RuntimeError("POSIX file locking is unavailable on Windows")
     import fcntl
 
     deadline, pause = time.monotonic() + LOCK_WAIT_S, 0.02
@@ -164,9 +166,10 @@ def _open_lock(path: Path):
     """The lock file, owner-only (an existing one is tightened where fchmod exists)."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        if hasattr(os, "fchmod"):
+        fchmod = getattr(os, "fchmod", None)
+        if fchmod is not None:
             with contextlib.suppress(OSError):
-                os.fchmod(fd, 0o600)
+                fchmod(fd, 0o600)
         return os.fdopen(fd, "a+b")
     except BaseException:
         os.close(fd)

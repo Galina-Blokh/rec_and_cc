@@ -100,7 +100,7 @@ uv run pytest                    # fast suite (~11 s): no models, no network; co
 uv run pytest -m slow            # + real Whisper integration tests (en/ru/he speech made with `say`)
 RECANDCC_TEST_MODEL=large-v3-turbo uv run pytest -m slow   # same with the production model
 uv run ruff check . && uv run ruff format --check src tests
-uv run pyright                   # type check src/ (basic mode; CI runs it in the lint job)
+uv run pyright                   # type check src/ (basic mode; Linux and Windows in CI)
 ```
 
 The en/ru slow tests download missing models once. `test_hebrew_integration.py` never
@@ -125,7 +125,7 @@ routing test also needs the pinned ivrit.ai model in the cache.
 - **`test_mac_native.py`** runs only on macOS when `bin/rcc-audiotap` exists. It plays
   audio with `afplay`/`say` and checks that it is detected and captured.
 - **Type checking**: `pyright` in basic mode over `src/` (config in `pyproject.toml`). CI runs it
-  on Linux, so Windows- and macOS-only imports carry narrow `# pyright: ignore[...]` comments
+  on Linux and Windows with each platform's installed dependencies. Platform-specific imports use narrow `# pyright: ignore[...]` comments
   (file-level for the PyObjC modules, which have no stubs). Fix real errors; suppress only
   with a rule name and a reason.
 - **Traceability:** each test file's docstring names the user stories it covers

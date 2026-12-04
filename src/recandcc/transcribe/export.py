@@ -69,7 +69,10 @@ _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _BINARY = getattr(os, "O_BINARY", 0)  # Windows: no newline translation on raw reads
 # POSIX can pin the checked folder with a directory descriptor; Windows can't (residual risk).
 # CPython lists os.rename (not os.replace) in supports_dir_fd; both use renameat.
-_DIR_FD = all(f in os.supports_dir_fd for f in (os.open, os.rename, os.unlink, os.stat))
+_DIRECTORY = getattr(os, "O_DIRECTORY", None)
+_DIR_FD = _DIRECTORY is not None and all(
+    f in os.supports_dir_fd for f in (os.open, os.rename, os.unlink, os.stat)
+)
 _MOVED = "The session folder moved during the export; not writing through it"
 
 
@@ -97,8 +100,8 @@ def _pin_folder(folder: Path) -> _Pin:
         raise ExportError(f"can't open the session folder ({type(e).__name__})") from None
     dfd = None
     try:
-        if _DIR_FD:
-            dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | _NOFOLLOW)
+        if _DIR_FD and _DIRECTORY is not None:
+            dfd = os.open(path, os.O_RDONLY | _DIRECTORY | _NOFOLLOW)
             st = os.fstat(dfd)
         else:
             st = os.stat(path)
