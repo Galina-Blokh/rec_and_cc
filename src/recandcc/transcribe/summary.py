@@ -549,9 +549,11 @@ def summarize_session(
         room = False
     t0 = time.monotonic()
 
+    topic = ""
+
     def run(gen: Generator, name: str) -> tuple[str, str, str]:
         """(language, summary.md text, what the log says was written), made by model ``name``."""
-        nonlocal segments
+        nonlocal segments, topic
 
         def invoke(messages: Messages, max_tokens: int) -> str:
             if before_call is not None:
@@ -577,11 +579,21 @@ def summarize_session(
             )
             budget = max(settings.max_tokens, CLOUD_ANSWER_TOKENS)
             language, answer = cloud_answer(segments, call, settings.prompt, budget, template, room)
+            if settings.rename_folder:
+                from .summary_topic import cloud_section, from_answer
+
+                heading = template.sections[0][0]
+                topic = from_answer(heading, cloud_section(answer, heading), speakers)
             title = template.title
             return language, format_cloud(language, answer, name, label, title), "a cloud answer"
         language, answers = summarize_sections(
             segments, call, template.sections, cfg.summary.max_tokens, room, settings.prompt
         )
+        if settings.rename_folder and answers:
+            from .summary_topic import from_answer
+
+            heading, answer = answers[0]
+            topic = from_answer(heading, answer, speakers)
         text = format_sections(language, answers, name, template.title)
         return language, text, f"{len(answers)} section(s)"
 
@@ -641,6 +653,11 @@ def summarize_session(
         language,
         time.monotonic() - t0,
     )
+    if settings.rename_folder and cfg.summary.rename_folder:
+        from .topic_folder import after_summary
+
+        clear_pending(directory)  # completed before the move, including if the app exits now
+        path = after_summary(directory, cfg, topic) / SUMMARY_NAME
     return path
 
 

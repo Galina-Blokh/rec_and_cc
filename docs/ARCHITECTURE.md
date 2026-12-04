@@ -78,7 +78,7 @@ across platforms.
 | `__main__.py` | `python -m recandcc` entry point |
 | `native/macos/AudioTap` | SwiftPM package: `rcc-audiotap` helper + `RecAndCC` app launcher |
 
-Meeting lists sort each day by recorded start time. An open Notes row identifies its meeting by session ID, so a subsequent folder rename still opens the same meeting. Recent transcript and speaker actions also resolve a moved recording. Local logs redact topics in dated folder names, including paths in exception tracebacks.
+Meeting lists sort each day by recorded start time. An open Notes row identifies its meeting by session ID, so a subsequent folder rename still opens the same meeting. Recent transcript and speaker actions also resolve a moved recording. Local logs redact topics in dated folder names, including paths in exception tracebacks. When `summary.rename_folder` is enabled, the summary worker takes the transcript naming lock and then the metadata lock for one exclusive same-day rename. The stored ID identifies the original folder; retry waits occur after releasing both locks.
 
 ## Concurrency model
 
