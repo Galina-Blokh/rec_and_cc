@@ -24,8 +24,7 @@ def _move(source: Path, target: Path) -> None:
         import fcntl
 
         # A single exclusive rename on macOS; POSIX rename() could replace an empty folder.
-        libc = ctypes.CDLL(None, use_errno=True)
-        rename = libc.renameatx_np
+        rename = ctypes.CDLL(None, use_errno=True).renameatx_np
         rename.argtypes = [ctypes.c_int, ctypes.c_char_p] * 2 + [ctypes.c_uint]
         rename.restype = ctypes.c_int
         fd = os.open(source.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -57,28 +56,20 @@ def _target(directory: Path, info: SessionInfo, topic: str, number: int) -> Path
 
 def _eligible(d: Path, cfg: Config, info: SessionInfo) -> bool:
     day = d.parent
-    if not cfg.summary.rename_folder or day.parent.resolve() != cfg.output_dir.resolve():
-        return False
     if (
-        info.id != f"{day.name}_{d.name}"
+        day.parent.resolve() != cfg.output_dir.resolve()
+        or info.id != f"{day.name}_{d.name}"
         or day.name != info.started_at.strftime("%Y-%m-%d")
         or not d.name.startswith(info.started_at.strftime("%H%M%S_"))
         or info.ended_at is None
         or not info.transcribed
     ):
         return False
-    if still_writing(d) or recording_lock_held(d):
-        return False
-    # An on-disk writing marker may belong to a separate recording CLI process.
-    if any((d / marker).exists() for marker in (info.DISCARD_MARKER, info.WRITING_MARKER)):
-        return False
-    try:
-        return (
-            time.time() - (d / info.LABELS_PENDING_MARKER).stat().st_mtime
-            > info.LABELS_PENDING_MAX_S
-        )
-    except FileNotFoundError:
-        return True
+    # Age alone cannot distinguish a crashed process from a long-running worker.
+    markers = (info.DISCARD_MARKER, info.WRITING_MARKER, info.LABELS_PENDING_MARKER)
+    return not (
+        still_writing(d) or recording_lock_held(d) or any((d / m).exists() for m in markers)
+    )
 
 
 def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
@@ -86,6 +77,7 @@ def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
         return directory
     from .voices import NAMING_LOCK
 
+    directory = directory.absolute()
     number, busy = 1, 0
     reason = "collision limit"
     while number <= 100:

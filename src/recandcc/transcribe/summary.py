@@ -46,6 +46,7 @@ from ..config import (
 from ..models import Segment, SessionInfo, is_rtl
 from .output import JSON_NAME, PDI, RLI, atomic_write, fmt_hms, paragraphs
 from .summary_template import SummaryTemplate, load_template
+from .summary_topic import cloud_section, from_answer
 
 log = logging.getLogger("recandcc.transcribe")
 
@@ -580,8 +581,6 @@ def summarize_session(
             budget = max(settings.max_tokens, CLOUD_ANSWER_TOKENS)
             language, answer = cloud_answer(segments, call, settings.prompt, budget, template, room)
             if settings.rename_folder:
-                from .summary_topic import cloud_section, from_answer
-
                 heading = template.sections[0][0]
                 topic = from_answer(heading, cloud_section(answer, heading), speakers)
             title = template.title
@@ -590,8 +589,6 @@ def summarize_session(
             segments, call, template.sections, cfg.summary.max_tokens, room, settings.prompt
         )
         if settings.rename_folder and answers:
-            from .summary_topic import from_answer
-
             heading, answer = answers[0]
             topic = from_answer(heading, answer, speakers)
         text = format_sections(language, answers, name, template.title)

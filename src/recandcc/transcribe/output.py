@@ -188,7 +188,11 @@ def write_outputs(
                 guard.callback(os.close, fd)
                 fcntl.flock(fd, fcntl.LOCK_SH)
             elif os.name == "nt":
-                guard.enter_context((d / SessionInfo.FILENAME).open("rb"))  # denies delete sharing
+                import _winapi
+
+                # List-directory access, share read/write only, FILE_FLAG_BACKUP_SEMANTICS.
+                handle = _winapi.CreateFile(str(d), 1, 3, 0, _winapi.OPEN_EXISTING, 0x02000000, 0)
+                guard.callback(_winapi.CloseHandle, handle)
         return [atomic_write(d / name, text) for name, text in contents.items()]
 
 

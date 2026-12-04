@@ -17,7 +17,7 @@ def words(text: str) -> list[str]:
     clean = "".join(
         c for c in unicodedata.normalize("NFC", text) if not unicodedata.category(c).startswith("M")
     )
-    return _WORD.findall(clean)
+    return _WORD.findall(re.sub(r"(?<=\w)['’](?=\w)", "", clean))
 
 
 def cloud_section(answer: str, first_heading: str) -> str:
@@ -53,7 +53,7 @@ def from_answer(heading: str, answer: str, speakers: Collection[str]) -> str:
         text = (bullet[2] if bullet else line).strip()
         if text.startswith("#"):
             continue
-        text = re.sub(r"\[\d{1,2}:\d{2}(?::\d{2})?\]", "", text).strip()
+        text = re.sub(r"\[?\b\d{1,2}:\d{2}(?::\d{2})?\b\]?", "", text).strip()
         text = _LABEL.sub("", text).strip(" *")
         for label in labels:
             if re.match(rf"^{re.escape(label)}(?:\W|$)", text, re.I):

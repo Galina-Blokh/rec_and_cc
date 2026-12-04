@@ -14,7 +14,9 @@ import pytest
 
 from recandcc.config import Config, load_config
 from recandcc.models import SessionInfo, TriggerKind
-from recandcc.transcribe import summary, summary_topic, topic_folder
+from recandcc.transcribe import output, summary, summary_topic, topic_folder
+
+native_move = pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="native rename")
 
 
 @pytest.mark.parametrize(
@@ -30,6 +32,7 @@ from recandcc.transcribe import summary, summary_topic, topic_folder
         ("Updates by person", "- **Alice** – reviewed design, other words", "reviewed-design"),
         ("Personal data", "- health or money", ""),
         ("Topic", "NONE", ""),
+        ("Topic", "00:01:02 Bob’s review", "Bobs-review"),
         ("Updates by person", "- Me:\n  - NONE\n- Alice:\n  - Reviewed design", "Reviewed-design"),
         ("Updates by person", "- No updates were given.", ""),
         ("Summary", "One", ""),
@@ -45,8 +48,7 @@ def test_cloud_uses_the_exact_first_configured_section():
         "# Summary\n## **1. Updates by person:**\n### Alice\n- NONE\n"
         "## Personal data\n- Example detail"
     )
-    first = summary_topic.cloud_section(raw, "Updates by person")
-    assert summary_topic.from_answer("Updates by person", first, {"Alice"}) == ""
+    assert summary_topic.cloud_section(raw, "Updates by person") == "- NONE"
     assert summary_topic.cloud_section("# Summary\nSome other text", "Summary") == ""
 
 
@@ -74,9 +76,7 @@ def test_config_requires_explicit_toml_boolean(tmp_path):
         assert load_config(settings).summary.rename_folder is (value == "true")
 
 
-@pytest.mark.skipif(
-    sys.platform not in ("win32", "darwin"), reason="native exclusive directory rename"
-)
+@native_move
 @pytest.mark.parametrize("provider", ["local", "openai"])
 def test_real_summary_moves_once_without_replacing_a_collision(finished, provider):
     old, cfg = finished
@@ -97,10 +97,8 @@ def test_real_summary_moves_once_without_replacing_a_collision(finished, provide
     assert existing.is_dir() and not list(existing.iterdir())
     assert not (moved / summary.PENDING_MARKER).exists()
     assert json.loads((moved / "session.json").read_text("utf-8"))["directory"] == str(moved)
-    from recandcc.transcribe.output import atomic_write
-
     with pytest.raises(FileNotFoundError):
-        atomic_write(old / "late.tmp", "x")
+        output.atomic_write(old / "late.tmp", "x")
     assert not old.exists() and SessionInfo.locate(old) == moved
     if sys.platform == "darwin":
         assert moved.stat().st_mode & 0o777 == 0o700
@@ -108,9 +106,7 @@ def test_real_summary_moves_once_without_replacing_a_collision(finished, provide
     assert summary.summarize_session(moved, cfg, generate=lambda *_: "- other words") == path
 
 
-@pytest.mark.skipif(
-    sys.platform not in ("win32", "darwin"), reason="native exclusive directory rename"
-)
+@native_move
 @pytest.mark.parametrize(
     ("title", "ending"), [("О́бзор проекта", "Обзор-проекта"), ("שָׁלוֹם", "שלום"), ("🚀", "")]
 )
@@ -125,12 +121,23 @@ def test_owner_title_precedes_summary_and_is_normalized(finished, title, ending)
 def test_busy_folders_are_left_in_place(finished, marker):
     old, cfg = finished
     (old / marker).write_text(str(os.getpid()), encoding="utf-8")
+    if marker == ".labels-pending":
+        os.utime(old / marker, (1, 1))
     assert topic_folder.after_summary(old, cfg, "project-review") == old and old.is_dir()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows sharing violation")
-def test_windows_keeps_a_folder_held_open_then_retries_on_the_next_summary(finished):
+@native_move
+def test_writer_blocks_move_but_allows_metadata_replace(finished, monkeypatch):
     old, cfg = finished
-    with (old / "session.json").open("rb"):
-        assert topic_folder.after_summary(old, cfg, "project-review") == old
+    write = output.atomic_write
+
+    def during_write(path, text):
+        if path.name == output.MD_NAME:
+            meta = old / SessionInfo.FILENAME
+            write(old / "next.json", meta.read_text("utf-8")).replace(meta)
+            assert topic_folder.after_summary(old, cfg, "project-review") == old
+        return write(path, text)
+
+    monkeypatch.setattr(output, "atomic_write", during_write)
+    assert all(p.is_file() for p in output.write_outputs(SessionInfo.load(old), [], 0, "fake"))
     assert topic_folder.after_summary(old, cfg, "project-review") != old
