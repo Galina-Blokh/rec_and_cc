@@ -219,6 +219,13 @@ Python lines; the protocol is one-shot, not the two-way JSON-lines channel of
 [ADR 0011](adr/0011-stack-and-packaging-after-v0-1.md). The window is a regular-policy app
 (Dock icon while open) and needs no permission. Windows is unchanged.
 
+The Windows settings form for [#206](https://github.com/Galina-Blokh/rec_and_cc/issues/206)
+uses standard Win32 buttons, edit fields and combo boxes. Their accessible names, control
+patterns and keyboard navigation come from the Windows dialog manager. Each editable
+field follows its label in the dialog template. The form returns values through the same
+settings contract as the macOS helper. It retains configured languages outside the three
+checkboxes and displays an existing custom model without adding it to the allowed models.
+
 ### Detection = who is doing audio I/O, not "is there sound"
 Core Audio reports per process whether input or output is running
 (`kAudioProcessPropertyIsRunningInput/Output`); Windows reports active audio sessions. The
