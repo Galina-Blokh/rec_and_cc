@@ -65,8 +65,7 @@ def _clips(tmp_path, bilingual, record_property):
     import comtypes
     from comtypes.client import CreateObject
 
-    comtypes.CoInitialize()
-    try:
+    def synthesize():
         voice = CreateObject("SAPI.SpVoice", dynamic=True)
         voices = voice.GetVoices()
         tokens = {}
@@ -80,7 +79,7 @@ def _clips(tmp_path, bilingual, record_property):
         if english is None or (bilingual and russian is None):
             reason = "missing_desktop_english" if english is None else "missing_desktop_russian"
             record_property("fixture_status", reason)
-            pytest.skip(reason)
+            return reason
 
         def say(token, text, slot):
             stream = CreateObject("SAPI.SpFileStream", dynamic=True)
@@ -107,8 +106,15 @@ def _clips(tmp_path, bilingual, record_property):
             system.append((12.0, say(russian, RU_OTHERS, 2)))
         own = say(english, EN_ME, 3)
         return system, [(1.15, 0.3 * system[0][1]), (24.0, own)]
+
+    comtypes.CoInitialize()
+    try:
+        result = synthesize()
     finally:
         comtypes.CoUninitialize()
+    if isinstance(result, str):
+        pytest.skip(result)
+    return result
 
 
 @pytest.mark.parametrize("bilingual", [False, True], ids=["english", "english-russian"])
@@ -161,8 +167,8 @@ def test_windows_live_cpu(tmp_path, bilingual, request, record_property, caplog)
     try:
         model = tr._ensure_loaded()
         effective = str(model.model.device)
-        record("device", effective)
         assert effective == "cpu"
+        record("device", effective)
         live = LiveTranscriber(tr, session, callback)
         clock0 = time.monotonic()
         block = SAMPLE_RATE // 10

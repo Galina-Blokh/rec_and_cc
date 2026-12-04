@@ -50,7 +50,7 @@ acceptance criteria.
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
 - [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)). The
       Windows 11 hardware pass is underway. The array-fed English CPU live-transcription test
-      passed on this laptop. The bilingual SAPI case needs a Russian desktop voice.
+      passed on Windows 11 x64 hardware using int8. The bilingual SAPI case needs a Russian desktop voice.
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
       right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
       `language_models` routing to a pinned ivrit.ai Whisper (#85), right-to-left captions and
