@@ -211,6 +211,7 @@ while I decide.*
   at most, and the app keeps running.
 
 ### US-18 Runs on Windows
+- **Then** redirecting `recandcc config` to a file or pipe preserves Unicode text in UTF-8 with CRLF.
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
 - **Verified on Windows 11:** a native tray popup remained usable across a mode change.
