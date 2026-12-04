@@ -69,23 +69,25 @@ def test_explicit_cpu_and_other_platforms_do_not_probe(windows):
 
 
 @pytest.mark.parametrize(
-    ("exitcode", "alive", "status"),
+    ("phases", "alive", "status"),
     [
-        (0, False, "available"),
-        (3, False, "no CUDA device"),
-        (9, False, "probe failed"),
-        (None, True, "probe timeout"),
+        (b"ED", False, "available"),  # a successful encode, even if native shutdown crashes
+        (b"N", False, "no CUDA device"),
+        (b"L", False, "model load inconclusive"),
+        (b"", False, "probe unavailable"),
+        (b"E", False, "probe failed"),
+        (b"", True, "probe timeout"),
     ],
 )
-def test_probe_worker_is_bounded_and_joined(windows, exitcode, alive, status):
+def test_probe_worker_is_bounded_and_joined(windows, phases, alive, status):
     events = []
 
     class Process:
         def __init__(self, **kw):
             assert kw["daemon"]
             assert kw["args"][:2] == ("base", "int8")
-            kw["args"][2].send_bytes(b"C")
-            self.exitcode = exitcode
+            for phase in phases:
+                kw["args"][2].send_bytes(bytes([phase]))
 
         def start(self):
             events.append("start")
@@ -109,7 +111,7 @@ def test_probe_worker_is_bounded_and_joined(windows, exitcode, alive, status):
     windows.setattr(win.multiprocessing, "get_context", context)
     assert win._run_probe(Path("base"), "int8") == status
     if alive:
-        assert events == ["start", ("join", win._TIMEOUT), "kill", ("join", None), "close"]
+        assert events == ["start", ("join", win._TIMEOUT), "kill", ("join", 1)]
     else:
         assert events == ["start", ("join", win._TIMEOUT), "close"]
 
@@ -140,7 +142,12 @@ def test_native_target_uses_model_geometry_and_syncs_without_network(monkeypatch
     monkeypatch.setitem(sys.modules, "ctranslate2", module)
     phase = SimpleNamespace(send_bytes=lambda data: calls.append(data), close=lambda: None)
     win._probe_child("local-model", "int8", phase)
-    assert calls == [("local-model", "cuda", 0, "int8"), b"C", ((1, bins, 3000), "float32", True)]
+    assert calls == [
+        ("local-model", "cuda", 0, "int8"),
+        b"E",
+        ((1, bins, 3000), "float32", True),
+        b"D",
+    ]
     assert net.attempts == []
 
 

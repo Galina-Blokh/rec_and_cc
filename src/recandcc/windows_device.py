@@ -17,28 +17,32 @@ _lock = threading.Lock()
 _verified: dict[str, str] = {}
 
 
-def _probe_child(path: str, compute: str, started: Connection) -> None:
+def _probe_child(path: str, compute: str, phase: Connection) -> None:
     """Exercise the same native loader as the parent, without receiving any session data."""
     import ctranslate2
     import numpy as np
 
     try:
         if not ctranslate2.get_cuda_device_count():
-            raise SystemExit(3)
+            phase.send_bytes(b"N")  # no CUDA device
+            return
         try:
             model = ctranslate2.models.Whisper(
                 path, device="cuda", device_index=0, compute_type=compute
             )
         except (RuntimeError, ValueError):
             # Let the real loader report a corrupt snapshot or unsupported model/compute type.
-            raise SystemExit(2) from None
+            phase.send_bytes(b"L")  # model load rejected
+            return
         features = np.zeros((1, model.n_mels, 3000), dtype=np.float32)
         # A native crash during loading is inconclusive. Signal the start of real inference.
-        started.send_bytes(b"C")
-        started.close()
+        phase.send_bytes(b"E")
         model.encode(ctranslate2.StorageView.from_array(features), to_cpu=True)
+        phase.send_bytes(b"D")  # completed before native teardown
     except (RuntimeError, OSError, ValueError):
-        raise SystemExit(1) from None
+        return
+    finally:
+        phase.close()
 
 
 def _run_probe(path: Path, compute: str) -> str:
@@ -55,23 +59,25 @@ def _run_probe(path: Path, compute: str) -> str:
         child.join(_TIMEOUT)
         if child.is_alive():
             child.kill()
-            child.join()
+            child.join(1)
             return "probe timeout"
-        if child.exitcode == 0:
-            return "available"
-        if child.exitcode == 2:
-            return "model load inconclusive"
-        if child.exitcode == 3:
-            return "no CUDA device"
+        last = b""
         try:
-            reached_native = reader.poll() and reader.recv_bytes() == b"C"
-        except EOFError:
-            reached_native = False
-        return "probe failed" if reached_native else "probe unavailable"
+            while reader.poll():
+                last = reader.recv_bytes()
+        except (EOFError, OSError):
+            pass  # Windows can report a broken pipe after the child exits.
+        return {
+            b"N": "no CUDA device",
+            b"L": "model load inconclusive",
+            b"E": "probe failed",
+            b"D": "available",
+        }.get(last, "probe unavailable")
     finally:
         reader.close()
         writer.close()
-        child.close()
+        if not child.is_alive():
+            child.close()
 
 
 def resolve(device: str, compute: str, local_snapshot: Callable[[], Path]) -> tuple[str, str]:
@@ -87,10 +93,12 @@ def resolve(device: str, compute: str, local_snapshot: Callable[[], Path]) -> tu
                 status = "could not start probe"
             _verified[compute] = status
             if status != "available":
-                log.warning(
-                    "Windows CUDA check: %s after %.1fs. Automatic transcription uses the CPU.",
+                log.log(
+                    logging.INFO if status == "no CUDA device" else logging.WARNING,
+                    "Windows CUDA check: %s after %.1fs (requested device: %s).",
                     status,
                     time.monotonic() - started,
+                    device,
                 )
         status = _verified[compute]
     if status == "available" or (

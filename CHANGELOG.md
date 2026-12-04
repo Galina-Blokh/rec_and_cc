@@ -35,7 +35,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
 ### Fixed
-- Use CPU transcription when Windows detects an NVIDIA GPU with an incomplete CUDA runtime.
+- Use CPU transcription when `device = "auto"` finds an incomplete CUDA runtime on Windows (#215).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"

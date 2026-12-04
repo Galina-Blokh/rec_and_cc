@@ -35,8 +35,9 @@ account, nothing uploaded.
   default model. It is downloaded once, pinned, in the background when a session starts, and needs about
   as much memory again as the default model.
 - 🧠 Local Whisper (`large-v3-turbo`) on the **Apple-silicon GPU** (MLX), with CPU threads
-  working alongside: a 1-hour meeting transcribes in about 2–3 minutes. On Windows, automatic device selection uses a working CUDA runtime or falls back to the CPU.
-  and the final transcript is ready a moment after the recording stops.
+  working alongside: a 1-hour meeting transcribes in about 2–3 minutes, and the final
+  transcript is ready a moment after recording stops. On Windows, automatic device selection
+  uses a working CUDA runtime or falls back to the CPU.
 - 🟡 Three modes: **Off**, **Ask** (starts recording and asks "Keep it?"), and **Auto**. You
   can also set a different mode per app.
 - 🔐 Permissions are granted from inside the app, with a first-run setup dialog.
