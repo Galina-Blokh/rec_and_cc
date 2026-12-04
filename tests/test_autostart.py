@@ -165,3 +165,32 @@ def test_other_platforms_are_unsupported(monkeypatch):
         autostart.disable()
     assert not autostart.is_enabled()
     assert autostart.describe() == "unsupported platform"
+
+
+def test_installed_login_entry_survives_upgrade_and_preserves_other_checkouts(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "Программы" / "RecAndCC" / "App"
+    root.mkdir(parents=True)
+    launcher = root / "RecAndCC.exe"
+    launcher.touch()
+    reg = FakeWinreg()
+    monkeypatch.setitem(sys.modules, "winreg", reg)
+    monkeypatch.setattr(sys, "platform", "win32")
+    for rev in ("a", "b"):
+        runtime = root / ("v-" + rev * 40)
+        runtime.mkdir()
+        (runtime / "build-inputs.json").write_text("{}")
+        monkeypatch.setattr(sys, "executable", str(runtime / "pythonw.exe"))
+        autostart.enable()
+        assert autostart.is_enabled()
+        assert reg.values[autostart.WIN_VALUE] == f'"{launcher}" run'
+    autostart.disable()
+    launcher.unlink()
+    with pytest.raises(OSError, match="repair"):
+        autostart.enable()
+    assert not reg.values
+    reg.values[autostart.WIN_VALUE] = '"C:/another/RecAndCC.exe" run'
+    with pytest.raises(autostart.LoginEntryConflict):
+        autostart.disable()
+    assert reg.values[autostart.WIN_VALUE] == '"C:/another/RecAndCC.exe" run'

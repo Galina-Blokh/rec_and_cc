@@ -13,6 +13,11 @@ checksum-verified, on the transcription worker. `live` applies from the next ses
 A menu change (or `recandcc autostart on/off`) writes only its own key, so other hand edits in
 the file are kept; like any save, it drops comments and rewrites the keys in a fixed order.
 
+The packaged Windows tray and installer use the same stable `"RecAndCC.exe" run` command
+with the launcher's full path. Upgrading the app leaves this entry valid. A source checkout
+registers its own interpreter. To switch between them, disable launch at login in the
+current installation before enabling it in the other.
+
 If Windows reports that another command owns the login entry, use Registry Editor to inspect
 the **RecAndCC** value under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`.
 For a checkout you still use, turn off launch at login from that checkout first. If the value
