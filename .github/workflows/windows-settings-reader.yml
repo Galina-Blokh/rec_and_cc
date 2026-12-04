@@ -1,0 +1,60 @@
+name: Windows Settings screen reader
+on: pull_request
+permissions: {contents: read}
+concurrency:
+  group: settings-reader-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  reader:
+    if: github.head_ref == 'qa/windows-settings-reader' && github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require a disposable interactive Windows runner
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted' -or
+              [Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0 -or
+              -not [Environment]::UserInteractive) { throw 'Hosted interactive desktop unavailable' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dc56c1cffa8ace68e3ecff649d3dcc8e00785dd9
+          path: merged-product
+          persist-credentials: false
+      - name: Verify reviewed inputs
+        run: |
+          $pins = @{native='7efcf0c112fddd5ae21b9bea842905102321f628'; 'pyproject.toml'='29578efa2b554eb0fd070a4ba316f92d7f0910bc'; 'uv.lock'='497d2afba9ddcd80279356c898f39a32cb1a62f0'; '.python-version'='e4fba2183587225f216eeada4c78dfab6b2e65f5'}
+          foreach ($tree in '.', 'merged-product') {
+            $pins.src = if ($tree -eq '.') {'3c7a45768610b071b37b51c5b5eafbc6881df27d'} else {'1cd833ad6b62ecb942adedfac478a75fe2038d03'}
+            foreach($file in $pins.Keys) {
+              if ((git -C $tree rev-parse "HEAD:$file") -ne $pins[$file]) { throw "Unexpected product object $file" }
+            }
+            "Checkout $(git -C $tree rev-parse HEAD), src $($pins.src)" >> $env:GITHUB_STEP_SUMMARY
+          }
+          "Hosted image $env:ImageOS / $env:ImageVersion" >> $env:GITHUB_STEP_SUMMARY
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uv sync --locked --directory merged-product
+      - name: Verify and unpack the official portable reader
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'settings-reader'
+          New-Item -ItemType Directory $base | Out-Null
+          $archive = Join-Path $base 'nvda_2026.1.exe'
+          Invoke-WebRequest 'https://download.nvaccess.org/releases/2026.1/nvda_2026.1.exe' -OutFile $archive
+          function Verify($path, $hash) {
+            $s = Get-AuthenticodeSignature -LiteralPath $path
+            if ((Get-FileHash -LiteralPath $path).Hash -ne $hash -or $s.Status -ne 'Valid' -or
+                $s.SignerCertificate.Thumbprint -ne '4E9A772A99C1A3B713766DAC4B3545236CC2AE72') { throw 'NVDA provenance failed' }
+          }
+          Verify $archive '8DDB7DABCE62640B465ED2B7BFA63D9AC21F9901EC816BBC1A1F3678BF92BE28'
+          & 7z x -y "-o$base" $archive '$PLUGINSDIR\app\*' *> $null
+          if ($LASTEXITCODE) { throw 'Portable extraction failed' }
+          $app = Join-Path $base '$PLUGINSDIR/app'
+          $exe = Join-Path $app 'nvda_noUIAccess.exe'
+          Verify $exe 'B67E5739FBACA114DFD3A118A1F79A39B845DB1EE9183501781DA822B4A2FC9A'
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $app 'nvda.exe')
+      - name: Exercise Settings with NVDA
+        working-directory: merged-product
+        run: ./.venv/Scripts/python.exe -I ../scripts/qa_settings_reader.py
