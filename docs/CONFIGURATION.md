@@ -12,7 +12,15 @@ checksum-verified, on the transcription worker. `live` applies from the next ses
 
 A menu change (or `recandcc autostart on/off`) writes only its own key, so other hand edits in
 the file are kept; like any save, it drops comments and rewrites the keys in a fixed order.
-These hand edits are picked up while the app runs (a few seconds after you save the file):
+
+If Windows reports that another command owns the login entry, use Registry Editor to inspect
+the **RecAndCC** value under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`.
+For a checkout you still use, turn off launch at login from that checkout first. If the value
+points to a removed RecAndCC installation, delete that individual value in Registry Editor and
+enable launch at login in the current installation. Leave an unrelated command in place.
+If Windows disabled this startup item, re-enable it under **Settings → Apps → Startup** as well.
+
+RecAndCC picks up hand edits to these config.toml keys a few seconds after you save the file:
 `[detection]`, `[summary]`, `[export]`, `output_dir`, `hotkey`, `live_captions`, and in `[transcription]`
 `languages`, `keep_audio`, `audio_retention_days`, `speaker_names` and `names_from_transcript`. Restart the app after
 changing any other `[transcription]` key (models, device, ...). Reload and menu saves never
@@ -31,7 +39,7 @@ audio only once it is saved.
 | Key | Default | Description |
 |---|---|---|
 | `output_dir` | `~/Documents/Transcribes` | Where sessions are saved (`<date>/<time>_<app>/`). If it is in a known cloud-synced folder (iCloud Drive incl. "Desktop & Documents", `~/Library/CloudStorage`, `~/Dropbox`, `~/Google Drive`, `~/OneDrive*`, `~/Box`; case-insensitive, also through symlinks; Windows: OneDrive, `%USERPROFILE%\Dropbox`, also through junctions; see README → Privacy), the app warns once per folder (log + notification; `recandcc config` too): recordings would be uploaded. Pick a local folder, e.g. `~/Transcribes`, to keep them on this device. The same one-time warning appears for a network volume (SMB/AFP/NFS/WebDAV mount, UNC path or mapped network drive): recordings would leave this device over the network |
-| `autostart` | `false` | Informational; use **menu → Launch at login** or `recandcc autostart on` |
+| `autostart` | `false` | Informational; use **menu → Launch at login** or `recandcc autostart on`. On Windows, each checkout manages only its own login command. If another checkout owns the entry, run `recandcc autostart off` from that checkout before enabling this one. |
 | `hotkey` | `"<ctrl>+<alt>+r"` on macOS, `"<ctrl>+<shift>+r"` on Windows | Global start/stop shortcut (toggle; stops any recording). Modifiers `<cmd>`, `<shift>`, `<alt>`/`<option>`, `<ctrl>` (`<win>` = Windows key) + one key: `a`–`z`, `0`–`9`, `f1`–`f12`, `space`. Keys other than F1–F12 need a modifier. On Windows `<cmd>` means Ctrl. The Windows default takes precedence over application shortcuts (including browser hard reload) and starts or stops recording; set `"<ctrl>+<alt>+r"` or disable it to retain hard reload. `""` disables it. Applied live when the file changes |
 | `live_captions` | `true` | Show the floating captions window while recording (needs `transcription.live`) |
 
