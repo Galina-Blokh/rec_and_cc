@@ -26,7 +26,7 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 untested on Windows hardware (none available; #5 not planned) |
+| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); native tray mode selection and Quit checked |
 | US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
@@ -92,6 +92,8 @@ while I decide.*
 
 - **When** I press ⌃⌥R on macOS or Ctrl+Shift+R in a new Windows config or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
+- **Given** an open Windows tray menu, **when** the recording it showed ends or changes,
+  **then** its stale Start or Stop click is ignored.
 - **Given** a manual session, **then** it is never stopped automatically.
 - **Given** I stop a manual session, **then** nothing that is still playing or talking starts a
   new recording until it has been quiet for a while (an app until its audio stops, the room for
@@ -211,8 +213,10 @@ while I decide.*
 ### US-18 Runs on Windows
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
+- **Verified on Windows 11:** a native tray popup remained usable across a mode change.
+  Selecting Auto persisted the setting, and Quit released the app's run lock.
 - **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
-- Hardware verification continues. Windows per-app capture and an installer remain future work.
+- **Pending:** completion of the hardware checks in #5, per-app capture and an installer.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the

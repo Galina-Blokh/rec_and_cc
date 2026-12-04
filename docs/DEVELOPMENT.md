@@ -198,8 +198,55 @@ token usage from the local Claude Code session logs (counts only, never prompt t
 page from that file alone, so every number and sentence comes from one place. `refresh.sh`
 reads `GH_TOKEN`, or `git_api_key_0307` from `~/.env`, and prints what moved since the last
 run. `artifact.html` is the same page without its `<html>` wrapper, for hosts that add
-their own. Refresh after each merge; `.report/` is git-ignored. Claude cost is an estimate at
+their own. `.report/` is git-ignored. Claude cost is an estimate at
 Anthropic list prices (the table is in `collect.py`).
+
+### Reproducing the dated workshop edition
+
+The dated edition keeps the 17 November 2026 analysis and 27 original figures beside a
+new GitHub snapshot, updated appendices and six Windows and project plots. Its inputs are
+the byte-pinned archive under `docs/reports/archive/`, the collector JSON and a private
+release record. From a repository checkout, capture the three matching ledger references
+and the exact collector bytes together.
+
+**Reproduce the published HTML.** Place the original private collector JSON and release
+record in `.report/data.json` and `.report/release.json`. Run the following offline and
+compare the result with the checked-in standalone page.
+
+```powershell
+uv run --no-sync python scripts/report/edition.py --data .report/data.json --release .report/release.json --out-dir .report/edition
+if ((Get-FileHash .report/edition/report.html).Hash -ne (Get-FileHash docs/reports/workshop.html).Hash) {
+    throw "Generated page differs from the checked-in report"
+}
+```
+
+**Collect a new snapshot.** Use the authenticated GitHub CLI for this online step.
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$before = ((git ls-remote origin refs/heads/main) -split "\s+")[0]
+uv run python scripts/report/collect.py --cache .report/cache --out .report/data.json
+if ($LASTEXITCODE) { throw "GitHub collection failed" }
+$after = ((git ls-remote origin refs/heads/main) -split "\s+")[0]
+$ledger = git rev-parse origin/main
+if (!$before -or $before -ne $after -or $after -ne $ledger) { throw "Collect again with stable main" }
+$data = Get-Content -Raw -Encoding utf8 .report/data.json | ConvertFrom-Json
+$capture = ([datetimeoffset] $data.generated_at).UtcDateTime
+$stamp = $capture.ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", [cultureinfo]::InvariantCulture)
+$record = @{ record_sha256 = (Get-FileHash .report/data.json).Hash.ToLowerInvariant()
+    github_calls = $data.sources.github_calls; captured_at = $stamp
+    ledger_sha = $ledger; remote_before = $before; remote_after = $after }
+[IO.File]::WriteAllText("$PWD/.report/release.json", ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+uv run python scripts/report/edition.py --data .report/data.json --release .report/release.json --out-dir .report/edition
+```
+
+Copy the reviewed `report.html` to `docs/reports/workshop.html`. Use `artifact.html` for a
+host that supplies its own HTML wrapper. Verify their SHA-256 values against the adjacent
+manifest. Open the standalone file offline, check the plot tables with the keyboard and try
+the appendix filters at desktop and phone widths. This edition requires a collecting clone
+with no matching saved Claude sessions. That was the case for the December snapshot, so its
+cost estimate is unavailable. New usage data needs a separate pricing and privacy review.
+Keep raw inputs, API caches and the release metadata private.
 
 ## Third-party licences (transcript export)
 

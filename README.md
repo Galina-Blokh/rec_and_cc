@@ -1,5 +1,7 @@
 # RecAndCC: Record & Closed-Captions, locally
 
+**[RecAndCC Workshop Report](docs/reports/workshop.html)** · Download the HTML file to open the interactive report offline.
+
 A small always-on menu-bar app that notices when your computer is playing or capturing voice
 (Zoom/Teams/Meet calls, YouTube, podcasts, any video), records **audio only**, and turns it
 into a **text transcript with speaker labels**. Everything runs on your machine: no cloud, no
@@ -572,8 +574,10 @@ Windows, delete the folders listed in the table above.
 ## Windows
 
 The code includes Windows backends: WASAPI loopback capture (PyAudioWPatch), audio session
-detection (pycaw), a tray icon (pystray), and autostart through the registry. They are
-**not yet tested on real hardware**; CI checks that the code runs on Windows.
+detection (pycaw), a tray icon (pystray), and autostart through the registry. On Windows 11
+hardware the tray menu stayed open across an external mode change, saved the selected mode,
+and responded to Quit. The hardware checks for each feature are tracked in
+[#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc

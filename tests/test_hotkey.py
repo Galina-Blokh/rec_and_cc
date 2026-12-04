@@ -366,7 +366,11 @@ def wait_for(cond, timeout=10.0):
 def test_listener_restarts_after_crash(tmp_path):
     lst, presses, errors, state = fake_listener(tmp_path, "crash")
     try:
-        assert wait_for(lambda: lst.starts >= 3 and lst.registered.is_set() and len(presses) >= 3)
+        # Each fresh interpreter must register and report its press. Bound a stalled launch
+        # independently so two successful but slow Windows launches cannot exhaust the third.
+        for number in range(1, 4):
+            assert wait_for(lambda n=number: len(presses) >= n), f"helper {number} sent no press"
+        assert lst.starts == 3 and lst.registered.is_set() and len(presses) == 3
         assert errors == []
     finally:
         lst.close()
@@ -386,7 +390,8 @@ def test_listener_close_stops_helper(tmp_path):
 def test_listener_taken_reports_once_and_retries(tmp_path):
     lst, presses, errors, state = fake_listener(tmp_path, "taken", taken_retry_s=0.05)
     try:
-        assert wait_for(lambda: lst.starts >= 3)
+        for number in range(1, 4):
+            assert wait_for(lambda n=number: lst.starts >= n), f"helper {number} did not start"
     finally:
         lst.close()
     assert len(errors) == 1 and errors[0][0] == "taken"

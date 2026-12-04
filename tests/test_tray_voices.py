@@ -17,6 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from recandcc.config import Config
+from recandcc.engine import IDLE, EngineState
+from recandcc.models import Mode
+
 
 def _menu(*items):
     return items
@@ -42,7 +46,11 @@ def tray(monkeypatch):
 
 def _app(tray):
     app = tray.TrayApp.__new__(tray.TrayApp)  # only the menu and events: no icon or runtime
-    app.ctrl = types.SimpleNamespace(events=queue.Queue())
+    app.cfg = Config()
+    app._login_enabled = False
+    app.ctrl = types.SimpleNamespace(
+        events=queue.Queue(), engine=types.SimpleNamespace(state=EngineState(IDLE, Mode.OFF))
+    )
     app._live_id, app.notices = None, []
     app._notify = lambda title, msg: app.notices.append((title, msg))
     return app
