@@ -2,8 +2,8 @@
 
 File: `~/Library/Application Support/RecAndCC/config.toml` (macOS) or
 `%LOCALAPPDATA%\RecAndCC\config.toml` (Windows). It is created with defaults on first run.
-Open it from **menu → Edit config.toml** (macOS) or **Edit settings** (Windows tray), or
-print it with `recandcc config`. On macOS, **menu → Settings…** edits the common keys in a
+Open it from **menu → Edit config.toml**, or print it with `recandcc config`.
+On Windows and macOS, **menu → Settings…** edits the common keys in a
 window: `detection.mode`, `output_dir`, and in `[transcription]` `languages`, `keep_audio`,
 `speaker_names`, `live` and `model` (a picker of the pinned names listed below; any other
 name is rejected), plus `live_captions`. A model change applies after the app restarts (the

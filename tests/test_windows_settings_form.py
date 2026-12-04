@@ -5,6 +5,7 @@ Stories: US-30.
 
 import re
 import struct
+import sys
 
 import pytest
 
@@ -23,6 +24,10 @@ def shown(tmp_path):
 
 def test_native_fields_are_labelled_and_keyboard_reachable(shown):
     items = form.form_items(shown)
+    assert any(
+        item.kind == form.BUTTON and item.style & 7 == 7 and "none = any" in item.text
+        for item in items
+    )
     mnemonics = [m.casefold() for item in items for m in re.findall(r"&(.)", item.text)]
     assert len(mnemonics) == len(set(mnemonics))
     for index, item in enumerate(items):
@@ -39,19 +44,29 @@ def test_native_fields_are_labelled_and_keyboard_reachable(shown):
 
 
 def test_template_has_aligned_native_controls_and_unicode_text(shown):
-    shown["hotkey"] = "Ctrl+é"
+    shown["hotkey"] = "\uffffCtrl+é"
     blob = form.dialog_template(shown, "Segoe UI", 9)
-    _, _, count, *_ = struct.unpack_from("<IIH4h", blob)
-    assert count == len(form.form_items(shown))
-    pos = blob.index("Segoe UI\0".encode("utf-16-le")) + len("Segoe UI\0".encode("utf-16-le"))
-    for item in form.form_items(shown):
+    items = form.form_items(shown)
+    assert struct.unpack_from("<IIH4h", blob) == (0x80C808C0, 0, len(items), 0, 0, 268, 251)
+    header = b"\0" * 4 + "RecAndCC Settings\0".encode("utf-16-le")
+    header += struct.pack("<H", 9) + "Segoe UI\0".encode("utf-16-le")
+    pos = struct.calcsize("<IIH4h") + len(header)
+    assert blob[18:pos] == header
+    for item in items:
         pos += -pos % 4
         style, _, x, y, width, height, cid, prefix, cls = struct.unpack_from("<II4hHHH", blob, pos)
         assert style & 0x50000000 == 0x50000000
+        if item.kind == form.STATIC or item.id in {
+            Control.BROWSE,
+            Control.EN,
+            Control.KEEP,
+            Control.SAVE,
+        }:
+            assert style & form.GROUP
         assert (x, y, width, height) == (item.x, item.y, item.width, item.height)
         assert (cid, prefix, cls) == (item.id & 0xFFFF, 0xFFFF, item.kind)
         pos += struct.calcsize("<II4hHHH")
-        encoded = (item.text + "\0").encode("utf-16-le") + b"\0\0"
+        encoded = (item.text.replace("\uffff", "�") + "\0").encode("utf-16-le") + b"\0\0"
         assert blob[pos : pos + len(encoded)] == encoded
         pos += len(encoded)
     assert pos == len(blob)
@@ -94,3 +109,26 @@ def test_invalid_folder_does_not_save(shown, path):
 )
 def test_large_text_fits_both_dimensions(client, available, expected):
     assert form.fitting_points(18, client, available) == expected
+
+
+@pytest.mark.parametrize("mode,model", [(-1, 0), (3, 0), (1, -1), (1, 500)])
+def test_missing_combobox_selection(shown, mode, model):
+    with pytest.raises(ValueError, match="Choose"):
+        form.saved_values(shown, mode, model, shown["output_dir"], set())
+
+
+def test_unchanged_folder_preserves_spelling_and_legacy_relative_value(shown):
+    for original in (shown["output_dir"], "old-relative-folder"):
+        shown["output_dir"] = original
+        for spelling in (original.upper(), original + "\\", f'"{original}"'):
+            assert form.saved_values(shown, 1, 0, spelling, set())["output_dir"] == original
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows user profile expansion")
+def test_home_alias_and_unknown_user(shown, tmp_path, monkeypatch):
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("USERNAME", "renamed-profile")
+    shown["output_dir"] = str(tmp_path / "output")
+    assert form.saved_values(shown, 1, 0, r"~\output", set())["output_dir"] == shown["output_dir"]
+    with pytest.raises(ValueError, match="output_dir"):
+        form.saved_values(shown, 1, 0, r"~nonexistent-user\output", set())

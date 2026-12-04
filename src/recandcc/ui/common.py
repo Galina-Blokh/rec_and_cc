@@ -513,6 +513,7 @@ class Controller:
         # the key succeeds (retried on every refresh); a reload never overwrites them.
         self._unsaved: set[str] = set()  # guarded by _dirty_lock
         self._settings_lock = threading.Lock()  # one settings window at a time
+        self._settings_thread: threading.Thread | None = None
         self._lang_lock = threading.Lock()  # transcription.languages + its raw spelling
         self._summaries = None  # SummaryQueue, created on the first summary
         self._cloud_warned: set[Path] = set()  # cloud-synced output dirs already warned about
@@ -632,7 +633,7 @@ class Controller:
             parsed = hotkey_mod.parse_hotkey(text)
         except hotkey_mod.HotkeyError as e:
             log.warning("invalid hotkey %r: %s", text, e)
-            self.events.put(("notice", "Shortcut not set", f"{e} — change `hotkey` in settings"))
+            self.events.put(("notice", "Shortcut not set", f"{e} — change `hotkey` in config.toml"))
             return
         if parsed is None:
             log.info("global shortcut disabled")
@@ -663,9 +664,9 @@ class Controller:
             label, self._hotkey_label = self._hotkey_label, ""
         log.warning("global shortcut %s not available (%s): %s", label, kind, message)
         if kind == "taken":
-            text = f"Shortcut {label} is used by another app — change `hotkey` in settings"
+            text = f"Shortcut {label} is used by another app — change `hotkey` in config.toml"
         else:
-            text = f"Shortcut {label} could not be registered — change `hotkey` in settings"
+            text = f"Shortcut {label} could not be registered — change `hotkey` in config.toml"
         self.events.put(("notice", "Shortcut unavailable", text))
 
     def hotkey_pressed(self) -> None:
@@ -1848,7 +1849,19 @@ class Controller:
             finally:
                 self._settings_lock.release()
 
-        threading.Thread(target=run, daemon=True, name="settings-window").start()
+        self._settings_thread = threading.Thread(target=run, daemon=True, name="settings-window")
+        try:
+            self._settings_thread.start()
+        except RuntimeError:
+            self._settings_lock.release()
+            raise
+
+    def close_settings_and_wait(self) -> None:
+        """Cancel an open dialog and wait briefly for a pending Save after the tray loop."""
+        close_settings()
+        thread = self._settings_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
     def apply_settings(self, updates: dict) -> None:
         """Make settings live in memory (any thread; no file I/O, the caller saves them)."""

@@ -1,9 +1,8 @@
-"""The native settings window: ``rcc-audiotap settings`` (macOS, SwiftUI).
+"""Native Settings: a Windows dialog or ``rcc-audiotap settings`` (macOS, SwiftUI).
 
-Python stays the single source of truth for config: it writes a JSON snapshot of the current
-values, the helper shows the window and prints one JSON line when it closes, and the values
-come back through ``config.validate_settings`` / ``save_settings``. The helper never reads
-or writes config.toml (so it needs no TOML parser and cannot bypass validation).
+Both frontends receive a snapshot of settings and return the values on Save. The controller
+validates and persists only the changes. Windows passes the snapshot in memory. On macOS,
+the helper reads a temporary JSON snapshot and prints one JSON line when its window closes.
 
 Protocol (stdout, one line): ``{"settings": "saved", "values": {...}}`` or
 ``{"settings": "cancelled"}``. An old helper has no ``settings`` subcommand: it exits with
@@ -21,6 +20,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from typing import Protocol
 
 from .config import Config
 
@@ -30,14 +30,20 @@ log = logging.getLogger(__name__)
 SETTINGS_TIMEOUT_S = 15 * 60.0
 
 
+class _OpenDialog(Protocol):
+    def raise_window(self) -> None: ...
+    def cancel(self) -> None: ...
+
+
 _proc_lock = threading.Lock()
 _proc: subprocess.Popen | None = None  # the open window's helper, so quitting can close it
+_dialog: _OpenDialog | None = None
 _ready = threading.Event()  # the open window printed "ready": its signal handlers are in
 _closing = threading.Event()  # set when the app quits: a window starting now is killed
 
 
 class SettingsUnavailable(RuntimeError):
-    """No usable native settings window (not macOS, helper missing or too old)."""
+    """The native settings frontend is unavailable."""
 
 
 def offered_models() -> tuple[str, ...]:
@@ -84,9 +90,13 @@ def _kill(proc: subprocess.Popen) -> None:
 
 
 def raise_settings() -> None:
-    """Bring the open settings window to the front (SIGUSR1: the helper handles it)."""
+    """Ask the open settings frontend to bring its active window to the front."""
     if sys.platform == "win32":
-        return  # the settings helper is macOS-only
+        with _proc_lock:
+            dialog = _dialog
+        if dialog is not None:
+            dialog.raise_window()
+        return
     with _proc_lock:
         proc = _proc
     if proc is not None and _ready.is_set() and proc.poll() is None:
@@ -99,6 +109,9 @@ def close_settings() -> None:
     _closing.set()
     with _proc_lock:
         proc = _proc
+        dialog = _dialog
+    if dialog is not None:
+        dialog.cancel()
     if proc is not None and proc.poll() is None:
         with contextlib.suppress(OSError):  # it may have just exited
             proc.terminate()  # never waits here: this runs on the UI thread during Quit
@@ -107,13 +120,45 @@ def close_settings() -> None:
         killer.start()
 
 
+def _run_windows(shown: dict, timeout: float) -> dict | None:
+    global _dialog
+    if sys.platform != "win32":
+        raise SettingsUnavailable("Windows Settings requires Win32")
+    try:
+        from .ui.settings_win import SettingsDialog
+
+        dialog = SettingsDialog(shown)
+        with _proc_lock:
+            if _closing.is_set():
+                return None
+            _dialog = dialog
+        try:
+            return dialog.show(timeout)
+        finally:
+            with _proc_lock:
+                _dialog = None
+    except (ImportError, OSError, AttributeError) as error:
+        raise SettingsUnavailable(
+            f"Windows could not open Settings ({type(error).__name__})"
+        ) from error
+
+
+def _changes(shown: dict, values: dict | None) -> dict | None:
+    if values is None:
+        return None
+    return {k: v for k, v in values.items() if _changed(k, shown.get(k), v)}
+
+
 def run_settings(cfg: Config, timeout: float = SETTINGS_TIMEOUT_S) -> dict | None:
     """Show the window and wait for it to close (blocks: call off the UI thread).
 
-    Returns the raw values the user saved, or None if they cancelled. Raises
-    SettingsUnavailable when the helper cannot show the window."""
+    Returns the changed fields on Save, or None on cancellation. Raises SettingsUnavailable
+    when the platform frontend cannot show the window."""
+    if sys.platform == "win32":
+        shown = snapshot(cfg)
+        return _changes(shown, _run_windows(shown, timeout))
     if sys.platform != "darwin":
-        raise SettingsUnavailable("the native settings window is macOS-only")
+        raise SettingsUnavailable("this platform has no native settings window")
     from .native import HelperNotFoundError, find_helper
 
     try:
@@ -175,5 +220,5 @@ def run_settings(cfg: Config, timeout: float = SETTINGS_TIMEOUT_S) -> dict | Non
         raise SettingsUnavailable("the helper has no settings window (rebuild it)") from e
     if state == "saved" and isinstance(reply.get("values"), dict):
         # only what the user changed: edits made to config.toml meanwhile are not reverted
-        return {k: v for k, v in reply["values"].items() if _changed(k, shown.get(k), v)}
+        return _changes(shown, reply["values"])
     return None

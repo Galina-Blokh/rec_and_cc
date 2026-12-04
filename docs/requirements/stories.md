@@ -47,7 +47,7 @@ Across ten minutes the baseline source streams gained 0.303 s of offset. In the 
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
 | US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, visual Hebrew ordering still awaits review (#6) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
-| US-30 | Change common settings in a window | 🟡 macOS settings window shipped (#86), not on Windows |
+| US-30 | Change common settings in a window | 🟡 macOS (#86) and Windows (#206); human screen-reader, high-contrast and mixed-DPI checks remain |
 | US-34 | Warn when recordings go to a network volume | 🟡 shipped (#110): detection is fake-tested, no real share or Windows drive checked |
 | US-36 | Cloud summaries (opt-in): ChatGPT or Claude writes the summary | 🟡 backend and menus (#177): macOS menu and Windows tray (cloud-provider actions untested on Windows hardware); keys, requests and prompts fake-tested |
 
@@ -620,19 +620,19 @@ that I can follow who says what during the call.*
 *As the owner, I want a settings window with the options I change most, so that I don't have
 to edit `config.toml` by hand.*
 
-- **Given** macOS and a helper that has the `settings` subcommand, **when** I choose
+- **Given** Windows, or macOS with a helper that has the `settings` subcommand, **when** I choose
   **Settings…** in the menu, **then** a window shows mode (off/ask/auto), transcripts folder,
   languages (English, Russian, Hebrew), keep audio, live captions, speaker names and the
-  shortcut (read-only), without blocking the menu bar.
+  shortcut (read-only), without blocking the menu bar or tray.
 - **When** I press Save, **then** the values are validated by the app and written to
   `config.toml` (other keys are kept) and applied at once; **when** I cancel or close the
   window, **then** nothing changes.
 - **Given** invalid values, **then** nothing is written and a notice says so.
-- **Given** a missing or older helper, **then** the app says so and opens `config.toml`
+- **Given** an unavailable Windows dialog or a missing or older macOS helper, **then** the app says so and opens `config.toml`
   instead.
 - **Then** the window shows no transcript or audio content, uses no network and asks for no
   new permission.
-- **Not yet:** Windows, the other keys (detection tuning, hotkey editing), a two-way protocol.
+- **Not yet:** the other keys (detection tuning, hotkey editing), a two-way helper protocol.
 
 ### US-34 Warn when recordings go to a network volume
 *As the owner, I want a warning when my transcripts folder is on a network share, so that I

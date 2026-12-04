@@ -855,7 +855,8 @@ class TrayApp:
             Item("Delete audio after", pystray.Menu(retention)),
             Item("Summaries with", pystray.Menu(summaries)),
             Item("Launch at login", lambda: self._toggle_login(login), checked=lambda _i: login),
-            Item("Edit settings", lambda: open_path(CONFIG_PATH, True)),
+            Item("Settings…", lambda: self.ctrl.open_settings_async()),
+            Item("Edit config.toml", lambda: open_path(CONFIG_PATH, True)),
             Item("Reveal logs", lambda: reveal_logs()),
             pystray.Menu.SEPARATOR,
             Item("Quit", self._quit),
@@ -893,6 +894,9 @@ class TrayApp:
 
     def _toggle_captions(self) -> None:
         self.ctrl.menu_set("live_captions", not self.cfg.live_captions)
+        self._apply_captions()
+
+    def _apply_captions(self) -> None:
         if not self.cfg.live_captions:
             self.captions.post("hide")
         elif self._live_id is not None:
@@ -1080,6 +1084,13 @@ class TrayApp:
                 self.captions.post("prompt", self._prompt_window, app, kind, pid)
             elif ev[0] == "notice":
                 self._notify(ev[1], ev[2])
+            elif ev[0] == "settings_saved":
+                if "live_captions" in ev[1]:
+                    self._apply_captions()
+                self._notify("Settings saved", "Applied")
+            elif ev[0] == "settings_fallback":
+                self._notify("Settings window unavailable", "Opening config.toml")
+                threading.Thread(target=open_path, args=(CONFIG_PATH, True), daemon=True).start()
             elif ev[0] == "live_start":
                 self._live_started(ev[1], ev[2])
             elif ev[0] == "live":
@@ -1216,7 +1227,10 @@ class TrayApp:
     def run(self) -> None:
         threading.Thread(target=self._poll, daemon=True, name="tray-poll").start()
         threading.Thread(target=self._onboard, daemon=True, name="onboarding").start()
-        self.icon.run()
+        try:
+            self.icon.run()
+        finally:
+            self.ctrl.close_settings_and_wait()
 
 
 def run_app(ctrl: Controller) -> None:

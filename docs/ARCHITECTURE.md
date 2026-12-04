@@ -51,7 +51,7 @@ across platforms.
 | `participants.py` | Opt-in sampler of the call app's participant list via `rcc-audiotap participants` (macOS Accessibility) |
 | `permissions.py` | Query, request and open settings for mic and system-audio permissions |
 | `native.py` | Locates the native helper binary (`rcc-audiotap`) |
-| `settings_window.py` | Native settings window: runs `rcc-audiotap settings` with a JSON snapshot and saves the values it returns through `config` validation |
+| `settings_window.py` | Native Settings on Windows or a macOS helper. Each receives a settings snapshot. The controller validates the changed values and saves them under the configuration lock. |
 | `retention.py` | Audio retention: deletes the WAV files of fully transcribed sessions (`audio_retention_days`); transcripts are kept. A session whose slow diarization still needs its WAVs (a fresh `.labels-pending` marker, written by the transcriber until the late relabel ends) keeps them |
 | `ui/` | `common.Controller` (platform-independent glue) + `present.py` (pure presenter logic: menu titles and check marks, notice texts, the ask dialog script and its answers, toast placement) + `mac.py` (rumps) / `tray.py` (pystray) / `toast_mac.py`, thin shells that only apply it |
 | `ui/notes.py` | Meeting notes (pure logic, no UI imports): scan session folders newest first, row texts, `summary.md` excerpt, rename (`title` in `session.json`), delete to the Trash (Foundation / `SHFileOperationW`) or via `discard_session`, the macOS dialog scripts; the Windows window is `TkNotes` in `tray.py` |
@@ -86,6 +86,9 @@ The app is built around one rule: **real-time audio threads never block**. Every
 The Windows tray poll thread delivers events and refreshes the icon and tooltip. The Win32
 message-loop thread builds a native menu on open and owns its handle and callbacks until
 the popup returns. An external state change is reflected on the next open.
+On Quit, the tray requests dialog cancellation before leaving the message loop, then waits
+up to two seconds for the settings worker to finish a pending Save. A stalled save can be
+abandoned at exit. The config writer replaces the complete file atomically.
 
 Windows Settings sends cancellation to the active validation notice and folder picker
 before ending the main dialog. An unexpected native callback failure raises an OS error.
@@ -225,11 +228,12 @@ subcommand exits 2 with no JSON, and a missing helper raises, both leading to a
 a separate process, so the main thread never waits on it. Effort: about 170 Swift and 170
 Python lines; the protocol is one-shot, not the two-way JSON-lines channel of
 [ADR 0011](adr/0011-stack-and-packaging-after-v0-1.md). The window is a regular-policy app
-(Dock icon while open) and needs no permission. Windows is unchanged.
+(Dock icon while open) and needs no permission.
 
 The Windows settings form for [#206](https://github.com/Galina-Blokh/rec_and_cc/issues/206)
-uses standard Win32 buttons, edit fields and combo boxes. Their accessible names, control
-patterns and keyboard navigation come from the Windows dialog manager. Each editable
+uses standard Win32 buttons, edit fields and combo boxes. Their accessible names and control
+patterns come from the Win32 UI Automation proxy. The dialog manager handles Tab, mnemonics,
+Enter and Escape. Each editable
 field follows its label in the dialog template. The form returns values through the same
 settings contract as the macOS helper. It retains configured languages outside the three
 checkboxes and displays an existing custom model without adding it to the allowed models.
