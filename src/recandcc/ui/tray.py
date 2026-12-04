@@ -919,6 +919,8 @@ class TrayApp:
                 autostart.enable()
                 self._login_enabled = True
                 self.ctrl.menu_set("autostart", True)
+        except autostart.LoginEntryConflict as e:
+            self._notify("Launch at login", str(e))
         except Exception:
             log.exception("autostart toggle failed")
 
