@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ctypes as ct
 import logging
-import math
 import sys
 import threading
 from contextlib import suppress
@@ -187,11 +186,7 @@ def with_process_client(pid: int, use, timeout: float = 2.0) -> None:
     """
     if type(pid) is not int or not 0 < pid <= 0xFFFFFFFF:
         raise ValueError("Expected a nonzero Windows process ID")
-    if (
-        type(timeout) not in (int, float)
-        or not math.isfinite(timeout)
-        or not 0 < timeout <= threading.TIMEOUT_MAX
-    ):
+    if type(timeout) not in (int, float) or not 0 < timeout <= threading.TIMEOUT_MAX:
         raise ValueError("Expected a finite positive activation timeout")
     if sys.platform != "win32" or sys.getwindowsversion().build < 22000:
         raise OSError("Process-loopback capture requires Windows 11 or later")

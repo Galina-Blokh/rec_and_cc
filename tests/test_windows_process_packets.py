@@ -9,6 +9,7 @@ import ctypes
 import queue
 import threading
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -96,7 +97,8 @@ def test_only_format_failure_retries_with_fresh_client(monkeypatch, code):
         assert len(clients) == len(set(clients)) == len(formats)
 
 
-def test_cleanup_when_ready_raises(monkeypatch):
+@pytest.mark.parametrize("mode", ["early", "running", "fault"])
+def test_cooperative_stop_and_cleanup(monkeypatch, mode):
     monkeypatch.setattr(packets.sys, "platform", "win32")
     lifecycle = []
     client = SimpleNamespace(
@@ -104,15 +106,65 @@ def test_cleanup_when_ready_raises(monkeypatch):
         GetBufferSize=lambda: 480,
         SetEventHandle=lambda _: lifecycle.append("handle"),
         Start=lambda: lifecycle.append("start"),
-        Stop=lambda: lifecycle.append("stop"),
+        Stop=lambda: stop_client(),
     )
     monkeypatch.setattr(packets, "_Capture", SimpleNamespace(_iid_=ctypes.c_int()), raising=False)
     monkeypatch.setattr(packets, "_new_event", lambda *_: 1, raising=False)
     monkeypatch.setattr(packets, "_close", lambda _: lifecycle.append("close"), raising=False)
 
-    def ready(_):
-        raise RuntimeError("ready failed")
+    stop = threading.Event()
+    if mode == "early":
+        stop.set()
 
-    with pytest.raises(RuntimeError, match="ready failed"):
-        packets._read_stream(client, packets.PRIMARY, threading.Event(), queue.Queue(), ready)
-    assert lifecycle == ["handle", "start", "stop", "close"]
+    def stop_client():
+        lifecycle.append("stop")
+        if mode == "fault":
+            raise RuntimeError("native stop failure")
+
+    def ready(_):
+        if mode == "fault":
+            raise RuntimeError("original reader failure")
+        stop.set()
+
+    if mode == "fault":
+        with pytest.raises(RuntimeError, match="original reader failure"):
+            packets._read_stream(client, packets.PRIMARY, stop, queue.Queue(), ready)
+    else:
+        packets._read_stream(client, packets.PRIMARY, stop, queue.Queue(), ready)
+    assert lifecycle == (
+        ["handle", "close"] if mode == "early" else ["handle", "start", "stop", "close"]
+    )
+
+
+def test_overflow_survives_native_cleanup(monkeypatch):
+    def wrapped(pid, callback):
+        try:
+            callback(object())
+        except Exception:
+            raise OSError("native use") from None
+
+    def overflow(*_):
+        raise queue.Full
+
+    monkeypatch.setattr(activation, "with_process_client", wrapped)
+    monkeypatch.setattr(packets, "_initialize", lambda *_: None)
+    monkeypatch.setattr(packets, "_read_stream", overflow)
+    with pytest.raises(queue.Full, match="saturated"):
+        packets.read_packets(10, threading.Event(), queue.Queue(), None)
+
+
+@pytest.mark.skipif(packets.sys.platform != "win32", reason="Windows WAVEFORMATEX ABI")
+@pytest.mark.parametrize(
+    ("fmt", "flags", "duration"),
+    [(packets.PRIMARY, 0x88060000, 1_000_000), (packets.COMPATIBLE, 0x80060000, 0)],
+)
+def test_initialize_uses_exact_shared_pcm_format(fmt, flags, duration):
+    client = Mock()
+    packets._initialize(client, fmt)
+    client.Initialize.assert_called_once()
+    share, actual_flags, length, period, raw_pcm, guid = client.Initialize.call_args.args
+    assert (share, actual_flags, length, period, guid) == (0, flags, duration, 0, None)
+    pcm = raw_pcm._obj
+    assert (pcm.wFormatTag, pcm.wBitsPerSample, pcm.cbSize) == (1, 16, 0)
+    assert (pcm.nChannels, pcm.nSamplesPerSec) == (fmt.channels, fmt.rate)
+    assert (pcm.nBlockAlign, pcm.nAvgBytesPerSec) == (fmt.block_align, fmt.rate * fmt.block_align)
