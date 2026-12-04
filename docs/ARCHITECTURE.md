@@ -329,6 +329,11 @@ Not yet: live level meters, caption priority by sensitivity.
 
 ### Two tracks → speaker labels for free
 
+A system source that requires asynchronous scope confirmation can start alongside the
+mic. Its converter stages the first audio blocks until the recorder knows the scope.
+If confirmation fails, the recorder discards those blocks and reuses the writer and
+original clock for system-wide output. The UI reports which output was available.
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
