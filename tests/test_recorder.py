@@ -1,4 +1,4 @@
-"""Stories: US-01, US-02, US-06, US-07, US-08, US-13."""
+"""Stories: US-01, US-02, US-06, US-07, US-08, US-13, US-18."""
 
 import stat
 import sys
@@ -73,6 +73,45 @@ def make(cfg, sys_signal, mic_signal=None, **kw):
         return sources["mic"]
 
     return Recorder(cfg, mic_factory=micf, system_factory=sysf, **kw), sources
+
+
+@pytest.mark.parametrize(
+    ("delay", "has_clock"), [(0, True), (SAMPLE_RATE // 2, True), (SAMPLE_RATE // 2, False)]
+)
+def test_startup_clock_keeps_both_wavs_and_listeners_aligned(cfg, delay, has_clock):
+    # The same physical pulses reach a loopback stream and a mic which opens later.
+    class ManualSource(AudioSource):
+        def start(self, on_frames):
+            self.deliver = on_frames
+
+        def stop(self):
+            pass
+
+    timeline = np.zeros(4 * SAMPLE_RATE, dtype=np.float32)
+    timeline[[SAMPLE_RATE, 3 * SAMPLE_RATE]] = 0.5
+    loopback, mic = ManualSource(), ManualSource()
+    loopback.supplies_capture_clock = has_clock
+    rec = Recorder(cfg, system_factory=lambda: loopback, mic_factory=lambda: mic, clock=lambda: 10)
+    live, replay = [], []
+    rec.add_listener(lambda tr, start, _block: live.append((tr, start)))
+    session = rec.start(TriggerKind.CALL)
+    origin = loopback.timeline_origin or 10.0
+    loopback.timeline_start = origin
+    mic.timeline_start = origin + delay / SAMPLE_RATE
+    mic.deliver(timeline[delay:])  # loopback produces its first silence-fill block later
+    loopback.deliver(timeline[: SAMPLE_RATE // 2])
+    loopback.deliver(timeline[SAMPLE_RATE // 2 :])
+    rec.add_listener(lambda tr, start, _block: replay.append((tr, start)))
+    assert rec.stop() is not None
+    pad = delay if has_clock else 0
+    for events in (live, replay):
+        assert min(pos for tr, pos in events if tr == Track.ME) == pad
+        assert min(pos for tr, pos in events if tr == Track.OTHERS) == 0
+    for name in ("me.wav", "others.wav"):
+        data, rate = sf.read(session.directory / name)
+        shift = delay - pad if name == "me.wav" else 0
+        assert rate == SAMPLE_RATE and len(data) == len(timeline) - shift
+        assert np.array_equal(np.flatnonzero(data), [SAMPLE_RATE - shift, 3 * SAMPLE_RATE - shift])
 
 
 def test_records_both_tracks_for_call(cfg):

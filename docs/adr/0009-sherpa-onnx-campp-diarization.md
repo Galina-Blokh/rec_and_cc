@@ -35,6 +35,8 @@ to 5 s, then writes `Others` and rewrites with labels when diarization finishes.
 ## Consequences
 - Timing (M5 Max, 6 threads): 2 min of audio 0.5 s, 10 min 1.5 s, 60 min 8.5 s (about half
   of it VAD).
+- The original embedding bytes are pinned to a maintainer revision on Hugging Face after
+  the GitHub release asset changed. Keeping the bytes and name preserves existing voice profiles.
 - The model is downloaded once, sha256-verified, to the platform cache dir; offline after
   that ([0010](0010-offline-first-model-loading.md)). If the download fails, diarization is
   skipped (retried at most every 10 min) and transcripts keep `Others`.

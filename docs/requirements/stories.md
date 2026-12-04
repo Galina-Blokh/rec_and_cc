@@ -26,7 +26,7 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); array-fed CPU live transcription checked |
+| US-18 | Runs on Windows | 🟡 hardware verification in progress (#5); native tray mode selection, Quit and array-fed CPU live transcription checked |
 | US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
@@ -90,8 +90,10 @@ while I decide.*
 ### US-05 Manual recording and global shortcut
 *As the owner, I want to record in-person meetings, where no app does audio.*
 
-- **When** I press ⌃⌥R (Ctrl+Alt+R on Windows) or use the menu, **then** a manual session
+- **When** I press ⌃⌥R on macOS or Ctrl+Shift+R in a new Windows config or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
+- **Given** an open Windows tray menu, **when** the recording it showed ends or changes,
+  **then** its stale Start or Stop click is ignored.
 - **Given** a manual session, **then** it is never stopped automatically.
 - **Given** I stop a manual session, **then** nothing that is still playing or talking starts a
   new recording until it has been quiet for a while (an app until its audio stops, the room for
@@ -209,13 +211,17 @@ while I decide.*
   at most, and the app keeps running.
 
 ### US-18 Runs on Windows
+- **Then** redirecting `recandcc config` to a file or pipe preserves Unicode text in UTF-8 with CRLF.
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
+- **Verified on Windows 11:** a native tray popup remained usable across a mode change.
+  Selecting Auto persisted the setting, and Quit released the app's run lock.
+- **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
 - **Then** CPU live transcription emits Windows SAPI fixture caption callbacks before Stop and writes
   final speaker-labelled outputs. The English case passed on Windows 11; the English/Russian
   case requires a Russian desktop voice.
-- **In progress:** physical capture, GUI and login acceptance in #5. Per-app capture and
-  packaging are separate proposals.
+- **Pending:** physical capture, GUI and login acceptance in #5. Per-app capture and packaging
+  are separate proposals.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the

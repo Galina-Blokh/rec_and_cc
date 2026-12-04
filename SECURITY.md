@@ -39,8 +39,9 @@ RecAndCC records calls and transcribes them. What it protects, and how:
   ([`src/recandcc/transcribe/revisions.py`](src/recandcc/transcribe/revisions.py)), so a
   changed upstream repo can't swap the weights. Once downloaded they load with
   `local_files_only`, without network access.
-- The speaker-diarization model is downloaded over HTTPS from a fixed GitHub release URL and
-  checked against a pinned SHA-256 and size before use.
+- The speaker embedding comes from an immutable Hugging Face revision. Optional overlap
+  segmentation comes from the sherpa-onnx GitHub release. Both require HTTPS (including
+  redirects) and a pinned SHA-256. Cached model files are checked by size.
 - Models are data, but loaders are complex parsers: pinning limits this to versions we have
   tested. A custom `model` repo id in the settings is downloaded unpinned (logged).
 
