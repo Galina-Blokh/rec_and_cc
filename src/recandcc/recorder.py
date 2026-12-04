@@ -882,7 +882,9 @@ class Recorder:
             session.trigger_app = app or session.trigger_app
             if (per_app := self._per_app(target)) is not None:
                 if daemons := self._daemons(per_app):
-                    per_app = AppTarget((*per_app.match, *daemons), per_app.pids)
+                    per_app = AppTarget(
+                        (*per_app.match, *daemons), per_app.pids, per_app.pid_births
+                    )
                 for w in self._writers:
                     if w.track != Track.OTHERS or w.source.add_target(per_app):
                         continue

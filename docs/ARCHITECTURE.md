@@ -234,6 +234,10 @@ engine matches bundle ids against call / media / ignore lists, requires 3 s of c
 activity (debounce), and applies the per-app or global mode. Level-based silence (recorder
 dBFS) is a second stop condition, for apps that keep the audio device open while paused.
 
+Windows observations can carry a process creation time alongside a PID so a later
+capture attempt can reject a reused identifier. A microphone-only observation can
+provide that time when its executable path matches the Windows consent entry.
+
 ### Room listening: a pseudo-app `@room` with its own trigger kind
 Opt-in (`detection.room_listening`), for conversations near the laptop that involve no app
 (#2; the monitor, its ring buffer and session tap come from #58). `detect/room.RoomMonitor`
