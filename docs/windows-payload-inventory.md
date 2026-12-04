@@ -10,12 +10,15 @@ Put that runtime in `v-<40-digit-commit>`, copy its directory name to `current.t
 and keep both [native launchers](windows-launchers.md) beside it.
 
 ~~~powershell
-uv run python scripts/windows/payload_sbom.py $stage | Set-Content -Encoding utf8 $bomPath
+$inventory = uv run --frozen --offline python -I scripts/windows/payload_sbom.py $stage
 if ($LASTEXITCODE) { throw 'Windows inventory failed' }
+$inventory | Set-Content -Encoding utf8 $bomPath
 ~~~
 
 The CycloneDX 1.6 JSON uses relative paths and records wheel membership for bundled
-binaries. Compare the resulting paths and digests with release signature receipts.
+binaries. Wheel membership comes from RECORD. The file hashes cover the staged
+bytes, which can change during signing. Compare them with release signature receipts.
+A missing license expression means the wheel supplied no SPDX expression.
 A notice-review entry identifies a wheel with no notice file among its installed
 RECORD entries. Inspect its upstream source, the component's redistribution terms
 and any bundled third-party libraries before publication. Review Python, Tcl/Tk and

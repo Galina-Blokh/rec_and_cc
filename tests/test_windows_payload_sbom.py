@@ -102,6 +102,7 @@ def test_refuses_outside_tree_before_reading_metadata(stage, tmp_path_factory):
         )
     else:
         link.symlink_to(outside, target_is_directory=True)
+    (runtime / "build-inputs.json").write_text("{", encoding="utf-8")
     with pytest.raises(ValueError, match="junction"):
         sbom.inventory(folder)
 
@@ -120,3 +121,19 @@ def test_refuses_unknown_file_or_package_set(stage, case, message):
         path.write_text(json.dumps(inputs))
     with pytest.raises(ValueError, match=message):
         sbom.inventory(folder)
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("x.dist-info/licenses/AUTHORS.rst", True),
+        ("v-" + "b" * 40 + "/licenses/tcl.txt", True),
+        ("COPYING.LESSER", True),
+        ("third_party_licenses.txt", True),
+        ("pkg/licenses/parser.py", False),
+        ("pkg/licenses/__init__.pyc", False),
+        ("pkg/core.dll", False),
+    ],
+)
+def test_notice_file_rules(name, expected):
+    assert sbom.is_notice(Path(name)) is expected
