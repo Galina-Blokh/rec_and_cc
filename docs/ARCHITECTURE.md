@@ -87,6 +87,10 @@ The Windows tray poll thread delivers events and refreshes the icon and tooltip.
 message-loop thread builds a native menu on open and owns its handle and callbacks until
 the popup returns. An external state change is reflected on the next open.
 
+Windows Settings sends cancellation to the active validation notice and folder picker
+before ending the main dialog. An unexpected native callback failure reports the frontend
+as unavailable, so the controller can offer the configuration editor.
+
 | Thread / process | Does | Talks via |
 |---|---|---|
 | `rcc-audiotap capture` (process) | Core Audio IO proc → copy → conversion queue → stdout; silence-filler timer | pipe (raw f32le) |

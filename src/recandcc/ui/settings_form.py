@@ -27,6 +27,12 @@ class Control(IntEnum):
     HOTKEY = 111
 
 
+class MissingSelection(ValueError):
+    def __init__(self, control: Control, message: str):
+        super().__init__(message)
+        self.control = control
+
+
 MODES = (("off", "Off"), ("ask", "Ask"), ("auto", "Record automatically"))
 LANGUAGES = {Control.EN: "en", Control.RU: "ru", Control.HE: "he"}
 TOGGLES = {
@@ -150,13 +156,13 @@ def saved_values(shown: dict, mode: int, model: int, folder: str, checked: set[C
     langs = [code for control, code in LANGUAGES.items() if control in checked]
     langs.extend(code for code in shown["languages"] if code not in LANGUAGES.values())
     if not 0 <= mode < len(MODES):
-        raise ValueError("Choose a detection mode.")
+        raise MissingSelection(Control.MODE, "Choose a detection mode.")
     values: dict = {key: control in checked for control, key in TOGGLES.items()}
     values.update(mode=MODES[mode][0], output_dir=cleaned, languages=langs)
     choices = model_choices(shown)
     if choices:
         if not 0 <= model < len(choices):
-            raise ValueError("Choose a Whisper model.")
+            raise MissingSelection(Control.MODEL, "Choose a Whisper model.")
         values["model"] = choices[model]
     return values
 

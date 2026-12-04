@@ -13,6 +13,7 @@ from .settings_form import (
     MODES,
     TOGGLES,
     Control,
+    MissingSelection,
     dialog_template,
     model_choices,
     saved_values,
@@ -83,6 +84,7 @@ class SettingsDialog:
         self._cancelled = False
         self._result: dict | None = None
         self._presented = False
+        self._failed = False
         self._callback = _DialogProc(self._handle)
 
     def raise_window(self) -> None:
@@ -103,8 +105,8 @@ class SettingsDialog:
             template = ct.create_string_buffer(dialog_template(self.shown, *system_font()))
             # No cross-thread owner: an open dialog cannot disable or stall the tray/captions.
             status = _dialog(_instance(None), template, None, self._callback, 0)
-            if status == -1 or not self._presented:
-                raise OSError("Windows could not create the settings dialog")
+            if status == -1 or not self._presented or self._failed:
+                raise OSError("Windows could not complete the settings dialog")
             return self._result
         finally:
             if previous:
@@ -118,6 +120,7 @@ class SettingsDialog:
             return self._dispatch(hwnd, message, wparam, lparam)
         except Exception as error:
             log.warning("Windows settings failed: %s", type(error).__name__)
+            self._failed = True
             self._result = None
             _end(hwnd, Control.CANCEL)
             return 1
@@ -155,7 +158,7 @@ class SettingsDialog:
         if message == _CONTROL and wparam == id(self) and lparam == _RAISE:
             if _iconic(hwnd):
                 _show(hwnd, 9)  # SW_RESTORE
-            target = self._nested or _last_popup(hwnd) or hwnd
+            target = self._active_popup(hwnd)
             if not _foreground(target):
                 _flash(target, True)  # Windows may reserve focus for another foreground app.
             return 1
@@ -165,9 +168,11 @@ class SettingsDialog:
             or (message == _CONTROL and wparam == id(self) and lparam == _CANCEL)
         ):
             self._cancelled = True
-            popup = self._nested or _last_popup(hwnd)
-            if popup and popup != hwnd:
+            popup = self._active_popup(hwnd)
+            if popup != hwnd:
                 _post(popup, 0x10, 0, 0)
+            if self._nested and self._nested != popup:
+                _post(self._nested, 0x10, 0, 0)
             _end(hwnd, Control.CANCEL)
             return 1
         if message == 0x111:  # WM_COMMAND
@@ -196,11 +201,12 @@ class SettingsDialog:
                     _folder(hwnd),
                     checked,
                 )
-            except ValueError:
-                _message(
-                    hwnd, "Enter an absolute transcripts folder path.", "RecAndCC Settings", 0x30
-                )
-                _post(hwnd, 0x28, _item(hwnd, Control.FOLDER), 1)  # WM_NEXTDLGCTL
+            except ValueError as error:
+                field, message = Control.FOLDER, "Enter an absolute transcripts folder path."
+                if isinstance(error, MissingSelection):
+                    field, message = error.control, str(error)
+                _message(hwnd, message, "RecAndCC Settings", 0x30)
+                _post(hwnd, 0x28, _item(hwnd, field), 1)  # WM_NEXTDLGCTL
                 return 1
             _end(hwnd, control)
         else:
@@ -209,3 +215,9 @@ class SettingsDialog:
 
     def _set_popup(self, hwnd: int | None) -> None:
         self._nested = hwnd
+        if hwnd and self._cancelled:  # Quit arrived while the shell was creating the picker.
+            _post(hwnd, 0x10, 0, 0)
+
+    def _active_popup(self, hwnd: int) -> int:
+        owner = self._nested or hwnd
+        return _last_popup(owner) or owner
