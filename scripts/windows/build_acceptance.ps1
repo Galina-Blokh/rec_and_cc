@@ -56,7 +56,7 @@ foreach ($slot in @('previous','current')) {
     if ($LASTEXITCODE) { throw "Runtime build failed for $slot." }
     $notices = Join-Path $tools 'stage_upstream_notices.ps1'
     $fallback = !(Test-Path -LiteralPath $notices)
-    if ($fallback) { $notices = "$PSScriptRoot/stage_upstream_notices.ps1" }
+    if ($fallback) { $notices = "$current/scripts/windows/stage_upstream_notices.ps1" }
     & $notices -Runtime "$stage/v-$rev"
     $runtimePython = "$stage/v-$rev/python.exe"
     & $runtimePython -I -B -c "import faster_whisper, sherpa_onnx, uharfbuzz, PIL, numpy, tkinter, keyring; assert tkinter.Tcl().eval('info patchlevel'); assert type(keyring.get_keyring()).__name__ == 'WinVaultKeyring'"
@@ -70,7 +70,7 @@ foreach ($slot in @('previous','current')) {
     $files = @(Get-ChildItem -LiteralPath $out -File -Filter '*.exe')
     if ($files.Count -ne 1) { throw 'Expected one unsigned setup file.' }
     $runs += [ordered]@{ slot=$slot; revision=$rev; file=$files[0].Name; bytes=$files[0].Length;
-        notices_revision=$(if ($fallback) {$env:GITHUB_SHA} else {$rev}); notices_sha256=(Get-FileHash $notices).Hash
+        notices_revision=$(if ($fallback) {git -C $current rev-parse HEAD} else {$rev}); notices_sha256=(Get-FileHash $notices).Hash
         sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $files[0].FullName).Hash }
 }
 $runs | ConvertTo-Json | Set-Content -Encoding utf8 "$evidence/builds.json"

@@ -3,7 +3,7 @@
 On pull requests the Windows Server 2025 runner builds two unsigned installers from the base commit and GitHub's proposed merge commit.
 A fresh standard user launches the installed CLI and native tray in Off mode with only System32 on PATH.
 The test checks busy refusal, repair after a login opt-out, upgrade, rollback and removal with a damaged interpreter.
-A one-second silent session under a Unicode path tests whether the upgraded tray's startup scan can find work saved by the previous version.
+A one-second silent session under a Unicode path verifies that the new runtime's pending-session scan, used at tray startup, finds work saved by the previous version.
 Removal checks cover the owned and foreign login entries, configuration, recordings, voice profiles, model caches and the adjacent CUDA directory.
 
 The evidence artifact contains both CycloneDX inventories, installer sizes and hashes, the guest's results, the runner image and tool versions.

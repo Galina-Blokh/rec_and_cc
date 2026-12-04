@@ -1,5 +1,4 @@
 param([Parameter(Mandatory)][string]$ExpectedSid)
-
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -13,13 +12,19 @@ function Assert-Guest($Condition, [string]$Label) {
     Add-Content -LiteralPath $receipt -Value "PASS $Label"
 }
 function Run-Setup($Exe, [string[]]$Options, [bool]$ShouldPass = $true) {
+    $configBeforeSetup = (Get-FileHash -LiteralPath $config).Hash
     $process = Start-Process -FilePath $Exe -ArgumentList (@('/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES') + $Options) -WindowStyle Hidden -PassThru -Wait
     Assert-Guest (($process.ExitCode -eq 0) -eq $ShouldPass) ('setup exit, expected success=' + $ShouldPass)
+    Assert-Guest ((Get-FileHash -LiteralPath $config).Hash -eq $configBeforeSetup) 'setup preserves the current configuration'
 }
 try {
     $guestProfile = [Environment]::GetFolderPath('UserProfile')
-    Assert-Guest ($env:USERPROFILE -eq $guestProfile -and $env:TEMP.StartsWith("$guestProfile\",[StringComparison]::OrdinalIgnoreCase) -and
-        !@(Get-ChildItem Env: | Where-Object Name -Match '^(RUNNER_|GITHUB_|ACTIONS_)').Count) 'guest has its own profile and environment'
+    Assert-Guest ($env:USERPROFILE -eq $guestProfile) 'guest has its own profile'
+    $tempProbe = [IO.Path]::GetTempFileName()
+    try { Assert-Guest ([IO.File]::Exists("$guestProfile\AppData\Local\Temp\$([IO.Path]::GetFileName($tempProbe))")) 'TEMP maps to the guest profile' }
+    finally { [IO.File]::Delete($tempProbe) }
+    $inherited = Get-ChildItem Env: | Where-Object { $_.Name -match '^(RUNNER_|GITHUB_|ACTIONS_)' -and $_.Value -cne [Environment]::GetEnvironmentVariable($_.Name,'Machine') }
+    Assert-Guest (!$inherited) 'guest has no runner-specific process environment'
     $env:PATH = Join-Path $env:SystemRoot 'System32'
     $env:HF_HUB_OFFLINE = '1'
     $env:HF_HUB_DISABLE_TELEMETRY = '1'
@@ -42,7 +47,6 @@ try {
     $config = Join-Path $configDir 'config.toml'
     $setting = @("hotkey = ''",("output_dir = '{0}'" -f $recordings),"[detection]","mode = 'off'")
     [IO.File]::WriteAllLines($config, $setting)
-    $configHash = (Get-FileHash $config).Hash
     $first = Join-Path $PSScriptRoot 'previous.exe'
     $second = Join-Path $PSScriptRoot 'current.exe'
     Assert-Guest ((Get-FileHash $first).Hash -eq $previous.sha256 -and (Get-FileHash $second).Hash -eq $current.sha256) 'guest verifies both installer digests'
@@ -91,7 +95,7 @@ session, = untranscribed_sessions(Path(sys.argv[1]))
 assert session.id == '120000_manual' and (session.directory / 'others.wav').stat().st_size > 32000
 '@
     & "$installRoot/v-$($current.revision)/python.exe" -I -B -c $discover $recordings
-    Assert-Guest ($LASTEXITCODE -eq 0) 'new runtime startup scan finds the pending session and track'
+    Assert-Guest ($LASTEXITCODE -eq 0) 'new runtime pending-session scan finds the session and track'
     Assert-Guest ((Get-ItemPropertyValue $runKey RecAndCC) -ceq $expected) 'login survives upgrade'
     Run-Setup $first @()
     Assert-Guest ((Get-Content -Raw "$installRoot/current.txt").Trim() -eq ('v-' + $previous.revision)) 'rollback selects previous revision'
@@ -107,7 +111,6 @@ assert session.id == '120000_manual' and (session.directory / 'others.wav').stat
     Run-Setup $uninstall @()
     Assert-Guest (!(Test-Path -LiteralPath $cli)) 'damaged runtime can be removed'
     Assert-Guest ((Get-ItemPropertyValue $runKey RecAndCC) -ceq $foreign) 'foreign login entry retained'
-    Assert-Guest ((Get-FileHash $config).Hash -eq $configHash) 'configuration retained'
     foreach ($file in $sentinels) { Assert-Guest ([IO.File]::ReadAllText($file) -ceq 'synthetic') 'adjacent or user data retained' }
     [IO.File]::WriteAllText((Join-Path $results 'passed'), 'yes')
 } catch {

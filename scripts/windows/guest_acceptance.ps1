@@ -39,9 +39,9 @@ try {
     if (!$result.WaitForExit(1800000)) { $result.Kill($true); throw 'Standard-user acceptance timed out.' }
     if ($result.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$results/passed")) { throw 'Standard-user acceptance failed.' }
 } finally {
+    Remove-LocalUser -SID $account.SID -ErrorAction Continue
     if (Test-Path -LiteralPath "$results/acceptance.txt") {
         Copy-Item -LiteralPath "$results/acceptance.txt" -Destination $evidence
         Get-Content -LiteralPath "$results/acceptance.txt"
     }
-    Remove-LocalUser -SID $account.SID -ErrorAction Continue
 }
