@@ -230,6 +230,13 @@ Windows observations can carry a process creation time alongside a PID so a late
 capture attempt can reject a reused identifier. A microphone-only observation can
 provide that time when its executable path matches the Windows consent entry.
 
+The process-loopback resolver verifies the observation against current processes and
+checks active render owners on every active render endpoint. A second independent
+matching renderer or an unattributed shared host makes the selection ambiguous.
+A silent initial target requires one verified tree. A replacement must render again.
+Windows includes every descendant of that root, including a different executable
+launched by the chosen app. An independently launched process is outside its tree.
+
 ### Room listening: a pseudo-app `@room` with its own trigger kind
 Opt-in (`detection.room_listening`), for conversations near the laptop that involve no app
 (#2; the monitor, its ring buffer and session tap come from #58). `detect/room.RoomMonitor`
