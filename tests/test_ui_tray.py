@@ -239,6 +239,18 @@ def test_export_item_runs_the_controller_export(tray):
     assert app.notices == [("Export", "Saved transcript.docx")]  # the tray's notify path
 
 
+def test_any_language_selects_automatic_detection(tray):
+    app = _app(tray)
+    app.cfg.transcription.languages = ["en"]
+    selected = []
+    app.ctrl.toggle_language = selected.append
+    (build,) = next(item[1] for item in app._menu() if item and item[0] == "Languages")
+    any_language = next(item for item in build() if item[0] == "Any language")
+    assert any_language.kw["enabled"] and not any_language.kw["checked"](None)
+    any_language[1]()
+    assert selected == [""]
+
+
 def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     app = _app(tray)
     app.cfg.transcription.audio_retention_days = 0
@@ -272,7 +284,7 @@ def test_retention_submenu_saves_the_choice_and_moves_the_check(tray):
     assert checked() == ["5 days (from settings)"]
 
 
-def test_retention_change_event_refreshes_the_cached_menu(tray):
+def test_retention_change_event_leaves_open_menu_intact(tray):
     app = _app(tray)
     refreshed: list[int] = []
     app.icon = types.SimpleNamespace(update_menu=lambda: refreshed.append(1))
@@ -309,7 +321,8 @@ def test_native_popup_holds_handle_through_reentrant_notifications(tray):
     icon = tray._popup_icon(Base, win32, lambda: next(state))
     icon._on_notify(0, 9)
     icon._on_notify(0, 9)
-    assert clicked == ["first", "second"]
+    icon._on_notify(0, 9)  # building the third menu raises; the previous menu still works
+    assert clicked == ["first", "second", "second"]
     assert destroyed == [1, 2]
 
 

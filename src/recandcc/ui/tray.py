@@ -1,4 +1,4 @@
-"""Windows tray UI (pystray). UNTESTED (written without access to Windows).
+"""Windows tray UI (pystray). Native popup tracking and mode selection verified on Windows 11.
 
 pystray runs its own message loop in ``icon.run()``; a poll thread drains
 ``Controller.events`` every 0.5 s and updates the icon image and tooltip. The GUI thread owns the
@@ -69,6 +69,7 @@ from .common import (
     transcript_label,
 )
 from .present import (
+    ANY_LANGUAGE,
     FORGET_VOICES_TEXT,
     SEARCHING,
     SIGN_IN_TEXT,
@@ -647,9 +648,9 @@ def _popup_icon(base, win32, build_menu, *args, **kwargs):
                     self._menu, self._menu_handle = menu, (handle, callbacks)
                     if old:
                         win32.DestroyMenu(old[0])
-                except Exception:
+                except Exception as exc:
                     # Keep the previous working handle and descriptor list together.
-                    log.warning("Could not refresh Windows tray menu", exc_info=False)
+                    log.warning("Could not refresh Windows tray menu: %s", type(exc).__name__)
                 return super()._on_notify(wparam, lparam)
             finally:
                 self._tracking = False
@@ -728,10 +729,12 @@ class TrayApp:
 
         def language_item(code: str | None, title: str, on: bool):
             def toggle():
-                if code and (code in self.cfg.transcription.languages) == on:
+                current = self.cfg.transcription.languages
+                checked = not current if code == ANY_LANGUAGE else code in current
+                if code is not None and checked == on:
                     self.ctrl.toggle_language(code)
 
-            action = toggle if code else None
+            action = toggle if code is not None else None
             return Item(title, action, checked=lambda _i: on, enabled=code is not None)
 
         def languages():
@@ -742,7 +745,7 @@ class TrayApp:
             action = None if days is None else lambda: self._set_retention(days)
             return Item(title, action, checked=lambda _i: on, radio=True, enabled=days is not None)
 
-        def retention():  # rebuilt on each update_menu(): the check follows the setting
+        def retention():
             rows = retention_menu(self.cfg.transcription.audio_retention_days)
             return [retention_item(*row) for row in rows]
 
@@ -753,7 +756,7 @@ class TrayApp:
         def sign_in_item(provider: str):
             return Item(SIGN_IN_TITLES[provider], lambda: self._sign_in(provider))
 
-        def summaries():  # rebuilt on each update_menu(): the check follows the setting
+        def summaries():
             rows = summary_provider_rows(self.cfg.summary.provider)
             items = [summary_item(*row) for row in rows]
             items.append(pystray.Menu.SEPARATOR)

@@ -80,13 +80,12 @@ across platforms.
 
 ## Concurrency model
 
+The app is built around one rule: **real-time audio threads never block**. Every slow step
+(resampling, disk, inference, UI) sits behind a queue on its own thread.
+
 The Windows tray poll thread delivers events and refreshes the icon and tooltip. The Win32
 message-loop thread builds a native menu on open and owns its handle and callbacks until
 the popup returns. An external state change is reflected on the next open.
-
-
-The app is built around one rule: **real-time audio threads never block**. Every slow step
-(resampling, disk, inference, UI) sits behind a queue on its own thread.
 
 | Thread / process | Does | Talks via |
 |---|---|---|
