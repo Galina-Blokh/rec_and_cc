@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import os
 import signal
@@ -434,6 +435,24 @@ def cmd_export(args) -> int:
     return 0
 
 
+def _redirected_config_buffer():
+    if sys.platform != "win32" or (buffer := getattr(sys.stdout, "buffer", None)) is None:
+        return None
+    if not sys.stdout.isatty():
+        return buffer
+    # NUL also reports a TTY. Legacy console streams and NUL both use a plain FileIO.
+    raw = getattr(buffer, "raw", buffer)
+    if isinstance(raw, io.FileIO):
+        import ctypes
+        import msvcrt
+
+        mode = ctypes.c_uint32()
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(raw.fileno()))
+        if not ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return buffer
+    return None
+
+
 def cmd_config(args) -> int:
     from .cloudsync import cloud_sync_provider, network_volume, network_warning_text, warning_text
 
@@ -447,9 +466,9 @@ def cmd_config(args) -> int:
         lines.append(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
     output = "\n".join(lines)
     # A redirected Windows pipe uses the ANSI code page even when the console is Unicode.
-    if sys.platform == "win32" and not sys.stdout.isatty() and hasattr(sys.stdout, "buffer"):
+    if (buffer := _redirected_config_buffer()) is not None:
         sys.stdout.flush()
-        sys.stdout.buffer.write((output + "\n").replace("\n", "\r\n").encode("utf-8"))
+        buffer.write((output + "\n").replace("\n", "\r\n").encode("utf-8"))
     else:
         print(output)
     return 0

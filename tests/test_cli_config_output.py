@@ -63,10 +63,10 @@ sys.exit(cli.main(["config"]))
             stdout=stream,
             stderr=subprocess.PIPE,
             timeout=45,
-            check=True,
+            check=False,
         )
     raw = destination.read_bytes() if regular else result.stdout
-    assert result.stderr == b""
+    assert result.returncode == 0 and not result.stderr
     if existing:
         assert config.read_bytes() == data and config.stat().st_mtime_ns == modified
     body = config.read_text(encoding="utf-8")
@@ -74,3 +74,15 @@ sys.exit(cli.main(["config"]))
     if existing:
         expected += f"# WARNING: {warning_text(output, 'OneDrive')}\n"
     assert raw == expected.replace("\n", os.linesep).encode("utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows console and NUL handling")
+def test_config_has_no_console_requirement(tmp_path, monkeypatch):
+    from recandcc import cli
+
+    with open(os.devnull, "w", encoding="cp1252") as sink:
+        monkeypatch.setattr(sys, "stdout", sink)
+        assert cli._redirected_config_buffer() is sink.buffer
+    monkeypatch.setattr(sys, "stdout", None)
+    assert cli._redirected_config_buffer() is None
+    assert cli.main(["config"]) == 0
