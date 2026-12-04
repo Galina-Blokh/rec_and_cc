@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import fields, replace
@@ -177,7 +178,22 @@ def write_outputs(
         JSON_NAME: format_json(session, segments, duration, model),
         SRT_NAME: format_srt(segments),
     }
-    return [atomic_write(d / name, text) for name, text in contents.items()]
+    # Keep a concurrent app/CLI folder rename outside this three-file rewrite.
+    with contextlib.ExitStack() as guard:
+        with contextlib.suppress(OSError):  # a volume without directory locks cannot rename here
+            if os.name == "posix" and sys.platform == "darwin":
+                import fcntl
+
+                fd = os.open(d.parent, os.O_RDONLY)
+                guard.callback(os.close, fd)
+                fcntl.flock(fd, fcntl.LOCK_SH)
+            elif os.name == "nt":
+                import _winapi
+
+                # List-directory access, share read/write only, FILE_FLAG_BACKUP_SEMANTICS.
+                handle = _winapi.CreateFile(str(d), 1, 3, 0, _winapi.OPEN_EXISTING, 0x02000000, 0)
+                guard.callback(_winapi.CloseHandle, handle)
+        return [atomic_write(d / name, text) for name, text in contents.items()]
 
 
 def write_live_markdown(session: SessionInfo, segments: list[Segment], duration: float) -> Path:

@@ -421,6 +421,8 @@ recognized voice or `Me` is never overridden.
 > This section is general information, not legal advice. Laws differ between countries and
 > states and change over time; check the rules that apply to you and to everyone you record.
 
+The optional `summary.rename_folder` setting puts an owner title or a few summary words in a finished meeting’s folder name on Windows and macOS. Anyone with access to that folder or its synced copy can see the topic. It is off by default.
+
 ### Cloud summaries (opt-in)
 
 **With your coding tools (no API key):** **Summaries with → Claude Code (your Claude plan)**,

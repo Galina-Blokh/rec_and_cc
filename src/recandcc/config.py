@@ -341,6 +341,7 @@ class SummaryConfig:
     # Off by default: it costs ~2.9-3.4 GB of peak RAM (2.9 GB measured on one machine) and a
     # one-time ~3.0 GB model download.
     enabled: bool = False
+    rename_folder: bool = False  # include the meeting topic in its folder after summarizing
     model: str = DEFAULT_SUMMARY_MODEL  # pinned in transcribe/revisions.py, or a local path
     # Keep `model = QWEN_RESEARCH_SUMMARY_MODEL` (non-commercial licence). Without it, that
     # model is read as the old default that save() wrote to every config.toml, and replaced.
@@ -791,6 +792,9 @@ def load_config(path: Path | None = None, *, migrate: bool = False) -> Config:
                 code,
             )
     summary = _build(SummaryConfig, data.pop("summary", {}))
+    if not isinstance(summary.rename_folder, bool):
+        log.warning("summary.rename_folder must be true or false; using false")
+        summary.rename_folder = False
     summary.language_models = normalize_language_models(
         summary.language_models, "summary.language_models"
     )

@@ -138,6 +138,7 @@ class SessionInfo:
     voices_generation: int | None = None
 
     FILENAME = "session.json"
+    metadata_lock = _SAVE_LOCK
     # Present in a folder the user discarded: never transcribe or list it (discard_session).
     DISCARD_MARKER = ".discarded"
     # Present while a writer that stop() gave up waiting for still finishes a WAV (stalled
@@ -218,6 +219,18 @@ class SessionInfo:
             if found:
                 raise ValueError("ambiguous session identity")
         raise FileNotFoundError("meeting folder is missing")
+
+    @classmethod
+    def record_directory(cls, directory: Path, session_id: str) -> None:
+        """Update only the stored path after a move, retaining concurrent title and metrics."""
+        meta = directory / cls.FILENAME
+        with _SAVE_LOCK:
+            if any(p.is_symlink() or p.is_junction() for p in (directory.parent, directory, meta)):
+                return
+            data = json.loads(meta.read_text(encoding="utf-8"))
+            if data["id"] == session_id:
+                data["directory"] = str(directory)
+                _replace_json(meta, json.dumps(data, indent=2, ensure_ascii=False))
 
     @classmethod
     def set_title(cls, directory: Path, title: str) -> None:
