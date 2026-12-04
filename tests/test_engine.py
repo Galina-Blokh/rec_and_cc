@@ -435,6 +435,61 @@ def test_manual_session_not_auto_stopped():
     assert h.status == IDLE and len(h.q.submitted) == 1
 
 
+def test_stale_tray_start_does_not_pin_or_stop_an_automatic_session():
+    h = Harness(Mode.AUTO)
+    idle = h.eng.state
+    h.mon.procs = [ZOOM]
+    h.run(4)
+    h.eng.record_from_menu(idle)
+    h.eng.tick()
+    assert h.status == RECORDING and not h.eng.state.manual
+    h.eng.record_from_menu(h.eng.state)
+    h.eng.tick()
+    assert h.status == IDLE
+
+
+@pytest.mark.parametrize("keep", ["answer", "timeout"])
+def test_tray_stop_after_ask_prompt_clears(keep):
+    h = Harness(Mode.ASK)
+    h.mon.procs = [ZOOM]
+    h.run(4)
+    shown = h.eng.state
+    assert shown.prompt_id is not None
+    if keep == "answer":
+        h.eng.respond("record", shown.prompt_id)
+        h.eng.tick()
+    else:
+        h.run(32)
+    assert h.status == RECORDING and h.eng.state.prompt_id is None
+    h.eng.record_from_menu(shown)
+    h.eng.tick()
+    assert h.status == IDLE and h.rec.stops == 1
+
+
+def test_tray_stop_before_recorder_returns_uses_same_session():
+    h = Harness(Mode.OFF)
+    h.rec.start_gate = threading.Event()
+    h.eng.start_manual()
+    worker = threading.Thread(target=h.eng.tick)
+    worker.start()
+    try:
+        assert h.rec.start_entered.wait(3)
+        shown = h.eng.state
+        assert shown.status == RECORDING and shown.session_dir is None
+        h.eng.record_from_menu(shown)
+    finally:
+        h.rec.start_gate.set()
+        worker.join(5)
+    assert h.eng.state.session_dir is not None
+    h.eng.tick()
+    assert h.status == IDLE and h.rec.stops == 1
+    h.eng.start_manual()
+    h.eng.tick()
+    h.eng.record_from_menu(shown)
+    h.eng.tick()
+    assert h.status == RECORDING and h.rec.stops == 1
+
+
 def test_manual_stop_of_auto_session_suppresses_restart():
     h = Harness(Mode.AUTO)
     h.mon.procs = [ZOOM]
