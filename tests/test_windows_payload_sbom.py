@@ -1,0 +1,82 @@
+"""Windows release inventory.
+
+Stories: none.
+"""
+
+import hashlib
+import importlib.util
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "payload_sbom", Path(__file__).parents[1] / "scripts/windows/payload_sbom.py"
+)
+sbom = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sbom)
+
+
+@pytest.fixture
+def stage(tmp_path):
+    rev = "a" * 40
+    runtime = tmp_path / ("v-" + rev)
+    site = runtime / "Lib/site-packages"
+    dist = site / "recandcc-1.dist-info"
+    dist.mkdir(parents=True)
+    (dist / "METADATA").write_bytes(b"Name: recandcc\nVersion: 1\nLicense-Expression: MIT\n\n")
+    (dist / "RECORD").write_text("recandcc-1.dist-info/LICENSE,,\nrecandcc/core.dll,,\n")
+    (dist / "LICENSE").write_bytes(b"fixture notice")
+    (site / "recandcc").mkdir()
+    (site / "recandcc/core.dll").write_bytes(b"synthetic native component")
+    (runtime / "build-inputs.json").write_text(
+        json.dumps({"git_commit": rev, "python": "3.12", "packages": {"recandcc": "1"}})
+    )
+    (tmp_path / "current.txt").write_text(runtime.name)
+    for exe in ("RecAndCC.exe", "rcc.exe"):
+        (tmp_path / exe).touch()
+    return tmp_path, runtime, dist
+
+
+def test_inventory_records_payload_paths_digests_and_wheel_ownership(stage):
+    folder, runtime, dist = stage
+    bom = sbom.inventory(folder)
+    components = {c["name"]: c for c in bom["components"]}
+    package = components["recandcc"]
+    assert package["licenses"] == [{"expression": "MIT"}]
+    notice = (dist / "LICENSE").relative_to(folder).as_posix()
+    assert package["properties"] == [{"name": "recandcc:notice", "value": notice}]
+    binary = components[f"{runtime.name}/Lib/site-packages/recandcc/core.dll"]
+    assert binary["properties"] == [{"name": "recandcc:wheel", "value": "pkg:pypi/recandcc@1"}]
+    assert (
+        binary["hashes"][0]["content"] == hashlib.sha256(b"synthetic native component").hexdigest()
+    )
+    assert str(folder) not in json.dumps(bom)
+    assert "rcc.exe" in components and "RecAndCC.exe" in components
+    assert bom == sbom.inventory(folder)
+
+
+def test_missing_notice_is_visible_and_wrong_revision_refuses_output(stage):
+    folder, _, dist = stage
+    (dist / "LICENSE").unlink()
+    package = next(c for c in sbom.inventory(folder)["components"] if c["name"] == "recandcc")
+    assert package["properties"][0]["name"] == "recandcc:notice-review"
+    (folder / "current.txt").write_text("../private")
+    with pytest.raises(ValueError, match="version"):
+        sbom.inventory(folder)
+
+
+def test_refuses_outside_tree_before_reading_metadata(stage, tmp_path_factory):
+    folder, runtime, _ = stage
+    outside = tmp_path_factory.mktemp("outside")
+    link = runtime / "foreign"
+    if os.name == "nt":
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", link, outside], check=True, capture_output=True
+        )
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="junction"):
+        sbom.inventory(folder)
