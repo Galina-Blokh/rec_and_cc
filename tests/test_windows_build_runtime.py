@@ -6,6 +6,9 @@ Stories: none.
 import hashlib
 import importlib.util
 import io
+import os
+import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -79,3 +82,61 @@ def test_reject_unexpected_audio_or_models(tmp_path, asset):
     (site / asset).write_bytes(b"dummy")
     with pytest.raises(ValueError, match="Unexpected model or audio"):
         runtime.copy_packages(site, tmp_path / "result")
+
+
+def test_project_archive_uses_committed_bytes_under_both_autocrlf_settings(tmp_path, monkeypatch):
+    for name in list(os.environ):
+        if name.upper().startswith("GIT_"):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_ATTR_NOSYSTEM", "1")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = shutil.which("git")
+    assert git
+
+    def run(*args):
+        return subprocess.check_output([git, *args], cwd=repo)
+
+    run("init", "--quiet", "--template=")
+    attrs = tmp_path / "attributes"
+    attrs.write_bytes(b"")
+    run("config", "core.attributesFile", str(attrs))
+    run("config", "core.autocrlf", "false")
+    inputs = {
+        "app.py": b"x = 1\n",
+        "uv.lock": b"version = 1\n",
+        "NOTICE": b"license\n",
+        "asset.bin": b"\x00\r\n\xff",
+    }
+    for name, contents in inputs.items():
+        (repo / name).write_bytes(contents)
+    (repo / "unrelated").write_bytes(b"outside the archive")
+    run("add", "--", *inputs, "unrelated")
+    run(
+        "-c",
+        "user.name=QA",
+        "-c",
+        "user.email=qa@example.invalid",
+        "-c",
+        "commit.gpgSign=false",
+        "commit",
+        "--quiet",
+        "-m",
+        "fixture",
+    )
+    monkeypatch.setattr(runtime, "PROJECT_INPUTS", tuple(inputs))
+    blobs = {name: run("cat-file", "blob", f"HEAD:{name}") for name in inputs}
+
+    archive = tmp_path / "project.tar"
+    run("-c", "core.autocrlf=true", "archive", "-o", str(archive), "HEAD", "--", *inputs)
+    with tarfile.open(archive) as bundle:
+        assert bundle.extractfile("app.py").read() == b"x = 1\r\n"
+
+    for setting in ("true", "false"):
+        run("config", "core.autocrlf", setting)
+        runtime.archive_project(git, repo, "HEAD", archive)
+        with tarfile.open(archive) as bundle:
+            assert {name: bundle.extractfile(name).read() for name in bundle.getnames()} == blobs
+        assert run("config", "core.autocrlf").strip().decode() == setting

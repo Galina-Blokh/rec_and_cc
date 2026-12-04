@@ -27,6 +27,10 @@ uv run --locked python scripts/windows/build_runtime.py C:\Build\payload --cache
 & C:\Build\payload\python.exe -I -B -X utf8 -m recandcc --help
 ```
 
+The build archives the committed project with `core.autocrlf=false`, so a developer's
+line-ending setting cannot change the wheel inputs, the `uv.lock` digest or the bundled
+project notices. Git attributes still apply, including machine-specific attribute rules.
+
 The resulting interpreter runs the normal CLI outside the checkout. The build records the
 interpreter, input digests, app commit and wheel digest, and installed distribution versions in
 `build-inputs.json`. Each wheel retains its license metadata, and `licenses\` contains the

@@ -130,6 +130,16 @@ def copy_packages(site: Path, target: Path) -> None:
         raise ValueError("Missing packaged Silero voice-activity detector")
 
 
+def archive_project(git: str, root: Path, revision: str, archive: Path) -> None:
+    # Archive the committed inputs independently of the builder's core.autocrlf setting.
+    command = [git, "-c", "core.autocrlf=false", "archive", "--format=tar"]
+    subprocess.run(  # noqa: S603
+        [*command, "-o", archive, revision, "--", *PROJECT_INPUTS],
+        cwd=root,
+        check=True,
+    )
+
+
 def build(output: Path, cache: Path) -> None:
     if sys.platform != "win32" or os.environ.get("PROCESSOR_ARCHITECTURE", "").upper() != "AMD64":
         raise SystemExit("Run this build on x64 Windows.")
@@ -167,11 +177,7 @@ def build(output: Path, cache: Path) -> None:
             [git, "status", "--porcelain", "--", *PROJECT_INPUTS], cwd=ROOT
         ):
             raise ValueError("Commit the application and its packaging inputs before building")
-        subprocess.run(  # noqa: S603
-            [git, "archive", "--format=tar", "-o", archive, rev, "--", *PROJECT_INPUTS],
-            cwd=ROOT,
-            check=True,
-        )
+        archive_project(git, ROOT, rev, archive)
         with tarfile.open(archive) as project:
             project.extractall(src, filter="data")
         env = {
