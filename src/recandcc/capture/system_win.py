@@ -1,6 +1,6 @@
 """Windows system-audio capture: WASAPI loopback of the default output via PyAudioWPatch.
 
-UNTESTED (written without access to a Windows machine).
+Default-device capture verified with synthetic playback on Windows 11 Pro.
 
 WASAPI loopback delivers *no packets* while nothing is playing. To keep others.wav
 time-aligned with me.wav, the worker thread inserts zeros whenever the stream has
@@ -27,6 +27,7 @@ GAP_FILL_S = 0.25
 
 class WinLoopbackSource(AudioSource):
     name = "system"
+    supplies_capture_clock = True
 
     def __init__(self, blocksize_s: float = 0.1):
         self.blocksize_s = blocksize_s
@@ -61,14 +62,39 @@ class WinLoopbackSource(AudioSource):
                 resampler = StreamResampler(rate, SAMPLE_RATE)
                 q = self._q = queue.Queue()
                 stop_flag = threading.Event()
+                first_packet = None
+                align = self.timeline_origin is not None
+                self.timeline_start = None
+                stream_started = False
+                self._startup_path = "no data"
+                self._startup_overlap = 0
+                self._first_packet_estimate: int | None = None
+                self._first_packet_position: int | None = None
+                self._first_packet_delta: int | None = None
 
                 def pa_callback(in_data, frame_count, time_info, status):
+                    nonlocal first_packet
+                    if align and first_packet is None and in_data and frame_count:
+                        first_packet = time.monotonic() - frame_count / rate
                     q.put(in_data)  # bytes; conversion happens on the worker thread
                     return (None, pyaudio.paContinue)
 
                 def worker():
-                    t0 = time.monotonic()
                     emitted = 0
+                    pending_first_packet = align
+
+                    def emit(block):
+                        nonlocal emitted
+                        emitted += block.size
+                        try:
+                            on_frames(block)
+                        except Exception:
+                            log.exception("loopback frame callback failed")
+
+                    def emit_silence(count):
+                        for offset in range(0, count, SAMPLE_RATE):
+                            emit(np.zeros(min(SAMPLE_RATE, count - offset), dtype=np.float32))
+
                     while not stop_flag.is_set():
                         try:
                             data = q.get(timeout=0.1)
@@ -80,23 +106,48 @@ class WinLoopbackSource(AudioSource):
                             block = np.frombuffer(data, dtype=np.float32)
                             block = block.reshape(-1, channels).mean(axis=1)
                             out = resampler.process(block)
+                            if pending_first_packet and out.size and first_packet is not None:
+                                first = max(t0, first_packet)
+                                at = round((first - t0) * SAMPLE_RATE)
+                                self._first_packet_delta = at - emitted
+                                if self.timeline_start is None:
+                                    self.timeline_start = first
+                                    # The recorder prefixes this offset before the PCM.
+                                    emitted = at
+                                    self._startup_path = "data"
+                                else:
+                                    if at > emitted:
+                                        emit_silence(at - emitted)
+                                    self._startup_overlap = max(0, emitted - at)
+                                    self._startup_path = "silence then data"
+                                self._first_packet_estimate = at
+                                self._first_packet_position = emitted
+                                pending_first_packet = False
                         else:
+                            if align and (
+                                not stream_started
+                                or (pending_first_packet and first_packet is not None)
+                            ):
+                                continue
                             expected = int((time.monotonic() - t0) * SAMPLE_RATE)
+                            if pending_first_packet:
+                                # A complete input buffer may already be in flight.
+                                expected -= round(self.blocksize_s * SAMPLE_RATE)
                             gap = expected - emitted
                             if gap < GAP_FILL_S * SAMPLE_RATE:
                                 continue
                             out = np.zeros(gap, dtype=np.float32)
                         if out.size:
-                            emitted += out.size
-                            try:
-                                on_frames(out)
-                            except Exception:
-                                log.exception("loopback frame callback failed")
+                            if align and self.timeline_start is None:
+                                self.timeline_start = t0
+                                self._startup_path = "silence"
+                            emit(out)
 
                 self._stop_flag = stop_flag
                 self._worker = threading.Thread(
                     target=worker, name="loopback-resample", daemon=True
                 )
+                t0 = self.timeline_origin if self.timeline_origin is not None else time.monotonic()
                 self._worker.start()
                 self._stream = pa.open(
                     format=pyaudio.paFloat32,
@@ -108,7 +159,16 @@ class WinLoopbackSource(AudioSource):
                     stream_callback=pa_callback,
                 )
                 self._stream.start_stream()
+                stream_started = True
                 self._pa = pa
+                if align:
+                    try:
+                        log.info(
+                            "WASAPI reported input latency: %.3f s",
+                            self._stream.get_input_latency(),
+                        )
+                    except (AttributeError, OSError, RuntimeError, ValueError):
+                        log.debug("WASAPI input latency unavailable")
                 log.info("loopback started: %s (%d ch, %d Hz)", dev["name"], channels, rate)
             except Exception:
                 self._q.put(None)
@@ -133,5 +193,15 @@ class WinLoopbackSource(AudioSource):
         if worker is not None:
             self._q.put(None)
             worker.join(timeout=5)
+            if self.timeline_origin is not None:
+                log.info(
+                    "WASAPI startup path=%s estimated_frame=%s placed_frame=%s "
+                    "delta_before=%s overlap=%d",
+                    self._startup_path,
+                    self._first_packet_estimate,
+                    self._first_packet_position,
+                    self._first_packet_delta,
+                    self._startup_overlap,
+                )
         if pa is not None:
             pa.terminate()

@@ -303,6 +303,14 @@ tuned on seeded syllabic speech, a brown-noise fan and 2/4/8-talker babble
 Not yet: live level meters, caption priority by sensitivity.
 
 ### Two tracks → speaker labels for free
+
+For ordinary Windows dual-track recordings the recorder captures one monotonic origin
+before opening WASAPI. Both input callbacks timestamp the first nonempty block and
+account for its duration. The WAV writer and live/replayed listeners share the initial
+offset. An idle loopback holds back one input buffer before filling silence, then adds
+only the missing samples before the first real packet. Callback delivery and device
+latency can still affect initial alignment. Room pre-roll follows its own timeline.
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
