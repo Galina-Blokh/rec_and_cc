@@ -231,19 +231,22 @@ $after = ((git ls-remote origin refs/heads/main) -split "\s+")[0]
 $ledger = git rev-parse origin/main
 if (!$before -or $before -ne $after -or $after -ne $ledger) { throw "Collect again with stable main" }
 $data = Get-Content -Raw -Encoding utf8 .report/data.json | ConvertFrom-Json
+$capture = ([datetimeoffset] $data.generated_at).UtcDateTime
+$stamp = $capture.ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", [cultureinfo]::InvariantCulture)
 $record = @{ record_sha256 = (Get-FileHash .report/data.json).Hash.ToLowerInvariant()
-    github_calls = $data.sources.github_calls; captured_at = $data.generated_at
+    github_calls = $data.sources.github_calls; captured_at = $stamp
     ledger_sha = $ledger; remote_before = $before; remote_after = $after }
 [IO.File]::WriteAllText("$PWD/.report/release.json", ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 uv run python scripts/report/edition.py --data .report/data.json --release .report/release.json --out-dir .report/edition
 ```
 
-Use the generated `report.html` for the offline documentation copy and `artifact.html` for
-a host that supplies its own HTML wrapper. Verify their SHA-256 values against the adjacent
+Copy the reviewed `report.html` to `docs/reports/workshop.html`. Use `artifact.html` for a
+host that supplies its own HTML wrapper. Verify their SHA-256 values against the adjacent
 manifest. Open the standalone file offline, check the plot tables with the keyboard and try
-the appendix filters at desktop and phone widths. The December cost estimate is unavailable
-because the collecting clone had no matching saved sessions. Keep raw inputs, API caches and
-the release metadata private.
+the appendix filters at desktop and phone widths. This edition requires a collecting clone
+with no matching saved Claude sessions. That was the case for the December snapshot, so its
+cost estimate is unavailable. New usage data needs a separate pricing and privacy review.
+Keep raw inputs, API caches and the release metadata private.
 
 ## Third-party licences (transcript export)
 
