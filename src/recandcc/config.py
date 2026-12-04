@@ -383,7 +383,7 @@ class ExportConfig:
 class Config:
     output_dir: Path = field(default_factory=lambda: DEFAULT_OUTPUT_DIR)
     autostart: bool = False
-    # On macOS, keep ⌘⇧R available to Chrome and Safari.
+    # Keep ⌘⇧R available on macOS. Windows uses the owner's requested Ctrl+Shift+R (#5).
     hotkey: str = "<ctrl>+<shift>+r" if sys.platform == "win32" else "<ctrl>+<alt>+r"
     # Floating captions window while recording (needs transcription.live).
     live_captions: bool = True

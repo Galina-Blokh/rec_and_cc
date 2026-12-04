@@ -174,8 +174,6 @@ starting a tap, which triggers the system prompt.
 
 ### Global shortcut without extra permissions
 
-New Windows configs use Ctrl+Shift+R. Global registration takes precedence over the active
-application’s keyboard binding. Existing config files retain their selected shortcut.
 NSEvent global monitors, CGEventTaps and pynput see every keystroke, so macOS requires
 Accessibility / Input Monitoring for them. Carbon's `RegisterEventHotKey` only delivers the
 one registered combination and needs no permission. It is still the supported API for this
@@ -187,6 +185,8 @@ precedence over the focused app's own shortcut. The helper matches the physical 
 shortcut doesn't depend on the keyboard layout (en/ru). Its stdin is a pipe from Python and
 EOF ends it, so it never outlives the app. The Windows backend uses `RegisterHotKey`
 (`MOD_NOREPEAT`) on a thread with a `GetMessage` loop.
+New Windows configs use Ctrl+Shift+R. Global registration takes precedence over the active
+application's normal keyboard binding. Existing configs retain their selected shortcut.
 
 ### Settings window: a helper subcommand, validation stays in Python
 `rcc-audiotap settings --config <snapshot.json>` shows a small SwiftUI window (mode, output

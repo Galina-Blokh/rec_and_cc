@@ -225,17 +225,23 @@ shows captions only once the model has loaded (a few seconds).
 ### In-person meetings with the global shortcut
 
 A meeting in a room doesn't make any app play or capture audio, so nothing triggers a
-recording unless **Listen for conversations in the room** is on. On macOS, press **⌃⌥R** (Control+Option+R) when it starts and again when it ends. It works in every app, needs
+recording unless **Listen for conversations in the room** is on.
+
+**macOS.** Press **⌃⌥R** (Control+Option+R) when it starts and again when it ends.
+The shortcut works in every app, needs
 no extra permission (no Accessibility / Input Monitoring), and uses the physical R key, so it
 works with a Russian keyboard layout too. While RecAndCC runs, the shortcut belongs to it, so
 the default avoids ⌘⇧R (hard reload in Chrome, Reader in Safari). If another app already
 registered the shortcut, RecAndCC tells you once; pick another one, e.g.
 `hotkey = "<cmd>+<shift>+r"`.
 
-New Windows installations use **Ctrl+Shift+R** to start and stop a manual recording.
-While RecAndCC owns that shortcut, pressing it in a browser also starts or stops recording
-and overrides hard reload. Set `hotkey = "<ctrl>+<alt>+r"` or `hotkey = ""` to keep the
-browser shortcut. Existing config files keep their saved value.
+**Windows.** New installations use **Ctrl+Shift+R**. It starts a microphone and system-audio
+recording or stops the current recording, including an automatically detected call. While
+RecAndCC owns this shortcut, it takes precedence over application shortcuts such as browser
+hard reload and Outlook Reply All. Apps that intercept keyboard input, such as remote desktop
+clients, can handle it first. Set `hotkey = "<ctrl>+<alt>+r"` or `hotkey = ""` to keep
+Ctrl+Shift+R available to other apps. Existing config files keep their saved value.
+Global registration and recording start/stop were verified on Windows 11 in [#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
 
 ### When does it record?
 

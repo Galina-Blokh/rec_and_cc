@@ -34,8 +34,13 @@ All notable changes to RecAndCC are documented here. The format is based on
   meetings summarised by the pinned, Apache-2.0 `mlx-community/Qwen3.5-4B-MLX-4bit`
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
+### Changed
+- New Windows configs default to Ctrl+Shift+R for recording (#5). Existing configs keep
+  their saved shortcut. Remove the `hotkey` line or set it to `"<ctrl>+<shift>+r"` to
+  adopt the new default. To keep this combination in other apps, set `"<ctrl>+<alt>+r"`
+  or disable the shortcut with `""`.
+
 ### Fixed
-- New Windows configurations use Ctrl+Shift+R to start and stop a recording.
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"

@@ -90,7 +90,7 @@ while I decide.*
 ### US-05 Manual recording and global shortcut
 *As the owner, I want to record in-person meetings, where no app does audio.*
 
-- **When** I press ⌃⌥R (Ctrl+Alt+R on Windows) or use the menu, **then** a manual session
+- **When** I press ⌃⌥R on macOS or Ctrl+Shift+R in a new Windows config or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
 - **Given** a manual session, **then** it is never stopped automatically.
 - **Given** I stop a manual session, **then** nothing that is still playing or talking starts a
@@ -211,8 +211,8 @@ while I decide.*
 ### US-18 Runs on Windows
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
-- **Not yet:** a real-hardware test pass, per-app capture, installer; no Windows hardware is
-  available, and #5 was closed as not planned.
+- **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
+- Hardware verification continues. Windows per-app capture and an installer remain future work.
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the

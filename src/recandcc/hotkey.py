@@ -7,7 +7,7 @@ Neither backend needs an extra permission, and neither sees any other keystrokes
   per press. ``HotkeyListener`` keeps that helper running as a child process (restarting it with
   a backoff if it dies) and calls ``on_press`` from its reader thread. The helper exits when we
   close its stdin, so it never outlives the app.
-* **Windows** (UNTESTED, written without access to Windows): ``WinHotkeyListener`` calls
+* **Windows** (verified on Windows 11 in #5): ``WinHotkeyListener`` calls
   ``user32.RegisterHotKey`` on a dedicated thread that runs a ``GetMessage`` loop and gets
   ``WM_HOTKEY`` for each press.
 
@@ -300,7 +300,7 @@ def _pump_stderr(proc: subprocess.Popen[str]) -> None:
 class WinHotkeyListener:
     """``RegisterHotKey`` + ``GetMessage`` loop on a dedicated thread (Windows).
 
-    UNTESTED (written without access to Windows). The hotkey is registered for the thread
+    The hotkey is registered for the thread
     (``hWnd = NULL``), so ``WM_HOTKEY`` arrives in that thread's message queue; ``close()``
     posts ``WM_QUIT`` to it.
     """
