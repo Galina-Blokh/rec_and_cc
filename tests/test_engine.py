@@ -435,6 +435,19 @@ def test_manual_session_not_auto_stopped():
     assert h.status == IDLE and len(h.q.submitted) == 1
 
 
+def test_stale_tray_start_does_not_pin_or_stop_an_automatic_session():
+    h = Harness(Mode.AUTO)
+    idle = h.eng.state
+    h.mon.procs = [ZOOM]
+    h.run(4)
+    h.eng.record_from_menu(idle)
+    h.eng.tick()
+    assert h.status == RECORDING and not h.eng.state.manual
+    h.eng.record_from_menu(h.eng.state)
+    h.eng.tick()
+    assert h.status == IDLE
+
+
 def test_manual_stop_of_auto_session_suppresses_restart():
     h = Harness(Mode.AUTO)
     h.mon.procs = [ZOOM]

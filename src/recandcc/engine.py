@@ -331,6 +331,10 @@ class Engine:
         with self._own_pids_lock:
             self.own_pids = self.own_pids | {pid} if own else self.own_pids - {pid}
 
+    def record_from_menu(self, shown: EngineState) -> None:
+        """Apply the displayed start/stop intent only while its session is still current."""
+        self._command(("record_from_menu", shown))
+
     def start_manual(self) -> None:
         self._command(("start_manual",))
 
@@ -507,7 +511,17 @@ class Engine:
             # --- commands from the UI
             cmds, self._commands = self._commands, []
             for cmd in cmds:
-                if cmd[0] == "start_manual":
+                action = cmd[0]
+                if action == "record_from_menu":
+                    shown, current = cmd[1], self._state_locked()
+                    if (shown.status, shown.session_dir, shown.prompt_id) != (
+                        current.status,
+                        current.session_dir,
+                        current.prompt_id,
+                    ):
+                        continue
+                    action = "stop" if shown.status == RECORDING else "start_manual"
+                if action == "start_manual":
                     if self._rec is None:
                         self._prompt = None
                         self._rec = _Rec(None, None, TriggerKind.MANUAL, now, manual=True)
@@ -515,7 +529,7 @@ class Engine:
                         stop_req = False
                     else:
                         self._rec.manual = True  # pin the running session: no auto-stop
-                elif cmd[0] == "stop":
+                elif action == "stop":
                     if self._rec is not None and start_req is None:
                         if self._rec.key:
                             self._suppressed.add(self._rec.key)
