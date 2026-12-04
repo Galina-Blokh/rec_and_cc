@@ -79,6 +79,8 @@ class LoginEntryConflict(OSError):
 
 def _win_entry(key) -> bool:
     """Return whether our command is present, or raise on a name collision."""
+    if sys.platform != "win32":
+        raise OSError("Windows registry access requires Windows")
     import winreg
 
     try:
@@ -103,6 +105,8 @@ def _win_entry(key) -> bool:
 
 
 def _win_enabled() -> bool:
+    if sys.platform != "win32":
+        return False
     import winreg
 
     try:
