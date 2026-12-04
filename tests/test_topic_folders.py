@@ -8,13 +8,20 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
+from recandcc import cli, config, worker_claims
 from recandcc.config import Config, load_config
 from recandcc.models import SessionInfo, TriggerKind
-from recandcc.transcribe import output, summary, summary_topic, topic_folder
+from recandcc.transcribe import Transcriber, output, summary, summary_topic, topic_folder
 
 native_move = pytest.mark.skipif(sys.platform not in ("win32", "darwin"), reason="native rename")
 
@@ -141,3 +148,118 @@ def test_writer_blocks_move_but_allows_metadata_replace(finished, monkeypatch):
     monkeypatch.setattr(output, "atomic_write", during_write)
     assert all(p.is_file() for p in output.write_outputs(SessionInfo.load(old), [], 0, "fake"))
     assert topic_folder.after_summary(old, cfg, "project-review") != old
+
+
+@native_move
+def test_manual_transcription_racing_with_rename_uses_the_new_folder(finished, monkeypatch):
+    old, cfg = finished
+    session = SessionInfo.load(old)
+    moving, registering = threading.Event(), threading.Event()
+    move, transition = topic_folder._move, worker_claims.transition
+
+    def held_move(source, destination):
+        moving.set()
+        assert registering.wait(5)
+        move(source, destination)
+
+    def tracked_transition(*, wait=False):
+        if wait:
+            registering.set()
+        return transition(wait=wait)
+
+    def inference(info, _progress):
+        assert not worker_claims.idle(info.directory)
+        output.write_outputs(info, [], 0, "fake")
+        return []
+
+    transcriber = Transcriber(cfg.transcription)
+    monkeypatch.setattr(transcriber, "_run", inference)
+    monkeypatch.setattr(topic_folder, "_move", held_move)
+    monkeypatch.setattr(worker_claims, "transition", tracked_transition)
+    with ThreadPoolExecutor(2) as pool:
+        mover = pool.submit(topic_folder.after_summary, old, cfg, "project-review")
+        assert moving.wait(5)
+        worker = pool.submit(transcriber.transcribe_session, session)
+        moved = mover.result(timeout=10)
+        assert worker.result(timeout=10) == []
+    assert moved != old and not old.exists()
+    assert session.directory == moved and (moved / "transcript.json").exists()
+    seen = []
+    monkeypatch.setattr(cli, "load_config", lambda: cfg)
+    monkeypatch.setattr(cli, "_transcribe_now", lambda _cfg, info: seen.append(info.directory))
+    assert cli.cmd_transcribe(SimpleNamespace(session_dir=str(old))) == 0 and seen == [moved]
+    transcriber.close()
+
+
+def test_unprotected_manual_job_refuses_before_inference(finished, monkeypatch):
+    old, cfg = finished
+    transcriber = Transcriber(cfg.transcription)
+    monkeypatch.setattr(transcriber, "_run", lambda *_: pytest.fail("unprotected inference"))
+    monkeypatch.setattr(Path, "touch", Mock(side_effect=PermissionError))
+    with pytest.raises(BlockingIOError):
+        transcriber.transcribe_session(SessionInfo.load(old))
+    with worker_claims.transition(), pytest.raises(BlockingIOError):
+        transcriber.transcribe_session(SessionInfo.load(old))
+    transcriber.close()
+
+
+@native_move
+@pytest.mark.parametrize("phase", ["_release_finished_pid_lock", "_transcribe_now"])
+def test_cli_record_killed_after_persisting_end_can_be_finished_and_moved(
+    finished, phase, python_worker
+):
+    old, cfg = finished
+    session = SessionInfo.load(old)
+    session.ended_at, session.transcribed = None, False
+    session.save()
+    ready = old.parent / "ready"
+    child = """
+import sys,time
+from pathlib import Path
+from types import SimpleNamespace
+from recandcc import cli, config, recorder
+from recandcc.models import SessionInfo
+old, config.CONFIG_DIR, config.WORKER_CACHE_DIR, ready = map(Path, sys.argv[1:5])
+info = SessionInfo.load(old)
+release = cli._release_finished_pid_lock
+class Recorder:
+    def __init__(self, cfg): pass
+    def start(self, *args, **kwargs): return info
+    def stop(self):
+        info.ended_at = info.started_at
+        pid = old / ".recording.lock"
+        release(info, pid, SimpleNamespace(published=True))
+        assert pid.is_file()
+        info.save()
+        return info
+    def silent_tracks(self): return []
+def pause(*args):
+    ready.touch()
+    time.sleep(120)
+cfg = config.Config(output_dir=old.parent.parent)
+cfg.transcription.live = False
+cli.load_config, cli.setup_logging = lambda: cfg, lambda **kw: None
+recorder.Recorder = Recorder
+setattr(cli, sys.argv[5], pause)
+cli.cmd_record(SimpleNamespace(verbose=False,no_mic=True,no_transcribe=False,seconds=0))
+"""
+    worker = python_worker(child, old, config.CONFIG_DIR, config.WORKER_CACHE_DIR, ready, phase)
+    try:
+        deadline = time.monotonic() + 25
+        while not ready.exists():
+            assert worker.poll() is None and time.monotonic() < deadline
+            time.sleep(0.02)
+        assert not worker_claims.idle(old)
+        assert (old / ".recording.lock").is_file() == (phase == "_release_finished_pid_lock")
+    finally:
+        worker.kill()
+        worker.wait(timeout=15)
+    recovered = SessionInfo.load(old)
+    transcriber = Transcriber(cfg.transcription)
+    try:
+        transcriber.write_final(recovered, [], 0)
+    finally:
+        transcriber.close()
+    assert worker_claims.idle(old) and recovered.transcribed
+    moved = topic_folder.after_summary(old, cfg, "project-review")
+    assert moved != old and SessionInfo.load(moved).id == session.id

@@ -300,11 +300,20 @@ def test_markdown_rewritten_mid_session(tmp_path, emitted):
 
 
 # --------------------------------------------------------------------------- lifecycle
-def test_finish_flushes_tail_and_writes_outputs(tmp_path, emitted):
+def test_finish_flushes_tail_and_writes_outputs(tmp_path, emitted, monkeypatch):
+    from recandcc import worker_claims
+
     tr = FakeTranscriber(TranscriptionConfig(model="fake", workers=2, keep_audio=False))
     session = make_session(tmp_path)
     ended = []
     live = LiveTranscriber(tr, session, emitted.extend, lambda: ended.append(1), step_s=0.02)
+    save_metrics = live._save_metrics
+
+    def save(info):
+        assert not worker_claims.idle(info.directory)
+        save_metrics(info)
+
+    monkeypatch.setattr(live, "_save_metrics", save)
     feed = Feeder(live, Track.OTHERS)
     feed(np.concatenate([silence(1), burst(1), silence(1.5), burst(2)]))  # still talking
     session.ended_at = session.started_at + timedelta(seconds=10)

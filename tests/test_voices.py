@@ -159,7 +159,8 @@ def _final(tmp_path, monkeypatch, speaker_names: bool, turns=TURNS):
     return t.write_final(s, SEGS, 15.0)
 
 
-def test_opt_in_off_stores_nothing(tmp_path, monkeypatch):
+def test_opt_in_off_stores_nothing(tmp_path_factory, monkeypatch):
+    tmp_path = tmp_path_factory.mktemp("meeting")  # separate from the isolated user profile
     voices.save_profile("Anna", ANNA)
     _final(tmp_path, monkeypatch, speaker_names=True)
     assert voices.read_session_voices("s1")
@@ -169,7 +170,8 @@ def test_opt_in_off_stores_nothing(tmp_path, monkeypatch):
     assert {f.name for f in tmp_path.iterdir()} == TRANSCRIPT_FILES
 
 
-def test_known_voice_is_named_and_voices_stay_out_of_output_dir(tmp_path, monkeypatch):
+def test_known_voice_is_named_and_voices_stay_out_of_output_dir(tmp_path_factory, monkeypatch):
+    tmp_path = tmp_path_factory.mktemp("meeting")  # separate from the isolated user profile
     voices.save_profile("Anna", ANNA)
     out = _final(tmp_path, monkeypatch, speaker_names=True)
     assert [s.speaker for s in out] == ["Anna", "Me", "Speaker 1", "Anna"]

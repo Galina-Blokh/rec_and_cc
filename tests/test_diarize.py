@@ -597,16 +597,19 @@ def test_labels_final_even_if_the_audio_cannot_be_deleted(tmp_path, monkeypatch)
     t.diarize_wait_s = 0.01
     pending: Future = Future()
     t.write_final(s, SEGS, 15.0, pending)
+    from recandcc import worker_claims
+
     done = []
-    t.after_labels(s.directory, lambda: done.append(1))
+    t.after_labels(s.directory, lambda: done.append(worker_claims.idle(s.directory)))
 
     def locked(session):
+        done.append(worker_claims.idle(session.directory))
         raise PermissionError("in use")
 
     monkeypatch.setattr(t, "_drop_audio", locked)
     pending.set_result(TURNS)
-    assert not (tmp_path / SessionInfo.LABELS_PENDING_MARKER).exists()
-    assert done == [1]
+    assert not list(tmp_path.glob(".labels-pending.*"))
+    assert done == [False, True]
 
 
 def test_after_labels_waits_for_a_slow_diarization(tmp_path):

@@ -13,7 +13,10 @@ import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
+
+if TYPE_CHECKING:
+    from .models import SessionInfo
 
 log = logging.getLogger(__name__)
 WRITING, LABELS, TRANSCRIBING, RECORDING = (
@@ -26,6 +29,7 @@ KINDS = (WRITING, LABELS, TRANSCRIBING, RECORDING)
 _PREFIXES = tuple(kind + "." for kind in KINDS)
 _active: dict[Path, set[Claim]] = {}
 _guard = threading.Lock()
+_local = threading.local()
 
 
 def _regular(path: Path, flags: int) -> BinaryIO:
@@ -134,6 +138,15 @@ class Claim:
                 pass
             log.warning("could not register verifiable meeting work (%s)", type(exc).__name__)
 
+    def bind_recording_lock(self, descriptor: int) -> None:
+        """Bind the unchanged startup PID file to this verified local recording claim."""
+        if self.stream is None:
+            return
+        with contextlib.suppress(OSError):  # an unbound PID file remains conservative
+            file = os.fstat(descriptor)
+            if file.st_ino:
+                self.stream.write(f"\n{os.getpid()} {file.st_dev} {file.st_ino}".encode("ascii"))
+
     def _release_receipt(self, removed: bool) -> None:
         if self.stream is not None:
             with contextlib.suppress(OSError):
@@ -144,13 +157,13 @@ class Claim:
                 self.receipt.unlink(missing_ok=True)
         self.receipt = None
 
-    def close(self, attempts: int = 1, delay: float = 0) -> None:
+    def close(self, attempts: int = 1, delay: float = 0, *, keep_marker: bool = False) -> None:
         with _guard:
             if self._closed:
                 return
             self._closed = True
         removed = not self.published
-        for n in range(attempts):
+        for n in range(0 if keep_marker else attempts):
             if removed:
                 break
             try:
@@ -173,6 +186,19 @@ def idle(directory: Path) -> bool:
     with _guard:
         if Path(os.path.abspath(directory)) in _active:
             return False
+    lock = directory / ".recording.lock"
+    expected = None
+    try:
+        with _regular(lock, 0) as stream:
+            identity = os.fstat(stream.fileno())
+            pid = stream.read(32)
+            if not pid.isdigit() or not identity.st_ino:
+                return False
+            expected = pid + f" {identity.st_dev} {identity.st_ino}".encode("ascii")
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
     for marker in directory.iterdir():
         if not marker.name.casefold().startswith(KINDS):
             continue
@@ -185,8 +211,58 @@ def idle(directory: Path) -> bool:
             if marker.is_symlink() or marker.is_junction() or not marker.is_file():
                 return False
             with _regular(_receipt(token), 0) as stream:
-                if not _lock(stream) or stream.read(128) != _identity(directory):
+                if not _lock(stream):
                     return False
+                data = stream.read(256).splitlines()
+                if not data or data[0] != _identity(directory):
+                    return False
+                if marker.name.startswith(RECORDING + ".") and data[1:] == [expected]:
+                    expected = None
         except OSError:
             return False
-    return True
+    return expected is None
+
+
+@contextlib.contextmanager
+def protect_session(session: SessionInfo) -> Iterator[None]:
+    """Protect batch or live finalization, including stale selections and its last write."""
+    from .models import SessionInfo
+
+    folder = Path(session.directory)
+    if getattr(_local, "job", None) == (session.id, folder.absolute()):
+        yield
+        return
+
+    def initial() -> bool:
+        for _ in range(3):
+            try:
+                stored = SessionInfo.load(folder)
+                return stored.id == session.id and not stored.transcribed
+            except FileNotFoundError:
+                return folder.is_dir() and not session.transcribed
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                time.sleep(0.025)
+        return False
+
+    with contextlib.ExitStack() as registration:
+        try:
+            registration.enter_context(transition(wait=True))
+            guarded = True
+        except OSError:
+            guarded = False
+        if not initial():
+            if not guarded:
+                raise BlockingIOError("meeting transition unavailable; retry transcription")
+            folder = SessionInfo.locate(folder, session.id)
+        claim = Claim(folder, TRANSCRIBING)
+        if not claim.published or (not guarded and not initial()):
+            claim.close()
+            raise BlockingIOError("could not protect meeting; retry transcription")
+        session.directory = folder
+    previous = getattr(_local, "job", None)
+    _local.job = (session.id, folder.absolute())
+    try:
+        yield
+    finally:
+        _local.job = previous
+        claim.close()
