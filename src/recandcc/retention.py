@@ -8,6 +8,7 @@ touched.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from collections.abc import Iterator
@@ -73,11 +74,17 @@ def _track_wavs(session: SessionInfo) -> list[Path]:
 
 def _labels_pending(directory: Path) -> bool:
     """A slow diarization still reads this session's WAVs (a fresh labels-pending marker)."""
+    prefix = SessionInfo.LABELS_PENDING_MARKER
+    cutoff = time.time() - SessionInfo.LABELS_PENDING_MAX_S
     try:
-        mtime = (directory / SessionInfo.LABELS_PENDING_MARKER).stat().st_mtime
+        markers = [directory / prefix, *directory.glob(prefix + ".*")]
     except OSError:
         return False
-    return time.time() - mtime <= SessionInfo.LABELS_PENDING_MAX_S
+    for marker in markers:
+        with contextlib.suppress(OSError):
+            if marker.stat(follow_symlinks=False).st_mtime >= cutoff:
+                return True
+    return False
 
 
 def purge_old_audio(output_dir: Path, days: int, now: datetime | None = None) -> list[Path]:

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from ..config import Config
-from ..models import SessionInfo, recording_lock_held, still_writing
+from ..models import SessionInfo, recording_lock_held, still_writing, worker_claims
 from .summary_topic import words
 
 log = logging.getLogger(__name__)
@@ -65,11 +65,7 @@ def _eligible(d: Path, cfg: Config, info: SessionInfo) -> bool:
         or not info.transcribed
     ):
         return False
-    # Age alone cannot distinguish a crashed process from a long-running worker.
-    markers = (info.DISCARD_MARKER, info.WRITING_MARKER, info.LABELS_PENDING_MARKER)
-    return not (
-        still_writing(d) or recording_lock_held(d) or any((d / m).exists() for m in markers)
-    )
+    return not (still_writing(d) or recording_lock_held(d) or (d / info.DISCARD_MARKER).exists())
 
 
 def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
@@ -82,7 +78,7 @@ def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
     reason = "collision limit"
     while number <= 100:
         try:
-            with NAMING_LOCK, SessionInfo.metadata_lock:
+            with NAMING_LOCK, SessionInfo.metadata_lock, worker_claims.transition():
                 meta = directory / SessionInfo.FILENAME
                 if any(
                     p.is_symlink() or p.is_junction() for p in (directory.parent, directory, meta)
@@ -94,6 +90,9 @@ def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
                 target = _target(directory, info, topic, number)
                 if target is None:
                     return directory
+                if not worker_claims.idle(directory):
+                    log.info("finished meeting kept its folder (worker busy or unknown)")
+                    return directory
                 _move(directory, target)
             # The stable id still records the original folder if writing metadata fails.
             with contextlib.suppress(OSError, KeyError, TypeError, ValueError):
@@ -101,16 +100,17 @@ def after_summary(directory: Path, cfg: Config, topic: str) -> Path:
             return target
         except FileExistsError:
             number += 1
-        except PermissionError:
-            reason = "PermissionError"
-            if sys.platform != "win32" or busy >= 4:
+        except (BlockingIOError, PermissionError) as e:
+            reason = type(e).__name__
+            if busy >= 4 or (isinstance(e, PermissionError) and sys.platform != "win32"):
                 break
             busy += 1
             time.sleep(0.05 * busy)
         except FileNotFoundError:
             try:
                 return SessionInfo.locate(directory)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as e:
+                reason = type(e).__name__
                 break
         except (OSError, KeyError, TypeError, ValueError, AttributeError) as e:
             reason = type(e).__name__

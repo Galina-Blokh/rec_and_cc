@@ -10,6 +10,7 @@ All notable changes to RecAndCC are documented here. The format is based on
 - Open **Settings…** from the Windows tray to edit the common recording, language and
   transcription options. **Edit config.toml** opens the complete configuration (#206).
 - Opt in to date- and topic-named meeting folders after a summary on Windows or macOS with `summary.rename_folder` (#198).
+- Folder moves recognize active worker claims across local processes on Windows and macOS (#255).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
   without a key opens the same sign-in once and is written after the key is saved (US-36, #177).

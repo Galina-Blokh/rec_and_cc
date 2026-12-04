@@ -1,7 +1,20 @@
+import os
+import subprocess
 import sys
 import types
 
 import pytest
+
+
+@pytest.fixture
+def python_worker():
+    """Bypass the Windows venv launcher so kill() terminates the actual worker."""
+
+    def start(script, *args):
+        env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)}
+        return subprocess.Popen([sys._base_executable, "-c", script, *args], env=env)
+
+    return start
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -167,6 +180,7 @@ def _private_config(request, tmp_path, _import_path_modules):
     before = _logging_state()
     private = {
         "CONFIG_DIR": tmp_path / "private-config",
+        "WORKER_CACHE_DIR": tmp_path / "private-worker-cache",
         "CONFIG_PATH": tmp_path / "private-config" / "config.toml",
         "LOG_DIR": tmp_path / "private-logs",
         "LOG_FILE": tmp_path / "private-logs" / "recandcc.log",
