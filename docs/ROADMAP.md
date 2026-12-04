@@ -74,7 +74,11 @@ acceptance criteria.
     and generate an [inventory of binaries and notices](https://github.com/Galina-Blokh/rec_and_cc/pull/258).
     Install, same-version repair, reinstall and uninstall worked with a separate test app ID on the
     Windows 11 development laptop. That run did not test an older-version upgrade or a clean physical
-    Windows 11 installation under a standard user. [Installer results](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7422652206)
+    Windows 11 installation under a standard user. [Laptop installer checks](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7422652206)
+    On Windows Server 2025, a fresh standard user upgraded from `591320e` to the #267 test merge
+    (`d325fbd`) and rolled back. The installed CLI and native tray ran on both revisions.
+    [Hosted job](https://github.com/Galina-Blokh/rec_and_cc/actions/runs/47430436280/job/145381975643) ·
+    [Installed behavior and separate build comparison](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251)
   - **Release signing.** SignTool accepted the timestamped Inno Setup compiler installer and rejected
     a copy with one byte changed. RecAndCC still needs an approved publisher credential and a signed
     release. SmartScreen and Smart App Control need separate checks on a fresh Windows system.

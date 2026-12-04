@@ -4,7 +4,8 @@ This installer targets x64 Windows 11. Install from an unelevated account. Its f
 per-user directory is `%LOCALAPPDATA%\Programs\RecAndCC\App`. A Start menu shortcut opens the
 tray. Terminal users can call `rcc.exe` by full path. Setup leaves the user's PATH alone.
 See the [native launchers](windows-launchers.md) and [preflight checks](windows-install-preflight.md)
-for the startup command and the directory checks used during installation.
+for the startup command and the directory checks used during installation. The
+[installer CI guide](windows-installer-ci.md) describes the Windows Server standard-user upgrade test.
 Release signatures and clean-machine acceptance are still tracked in
 [#210](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
 [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).

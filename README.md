@@ -607,8 +607,13 @@ See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware) for the
 
 Developers can build an unsigned x64 installer for controlled testing. The staged
 Windows application opened the tray and transcribed English, Russian and Hebrew on the
-development laptop. Clean install and production signing are tracked separately.
-[Installer build and acceptance](docs/windows-installer.md) · [Windows test results](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7421361952).
+development laptop. [Staged application checks](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7421361952)
+
+The unsigned build at `591320e` installed without elevation in the default per-user directory on the
+Windows 11 development laptop.
+The installed tray opened and quit in an isolated test profile with detection off. The installed CLI
+transcribed local test fixtures to Markdown, SRT and JSON on CPU and CUDA.
+A clean Windows 11 client install and publisher signing remain open. [Installed application checks](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251) · [Installer guide](docs/windows-installer.md)
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc
