@@ -269,6 +269,17 @@ with no matching saved Claude sessions. That was the case for the December snaps
 cost estimate is unavailable. New usage data needs a separate pricing and privacy review.
 Keep raw inputs, API caches and the release metadata private.
 
+## Windows process-loopback hardware check
+
+On Windows 11, the following optional test activates a process-loopback client twice
+for a new idle child owned by the test. It opens no microphone and reads no audio.
+
+```powershell
+$env:RECANDCC_TEST_PROCESS_AUDIO = "1"
+uv run pytest -m slow tests/test_windows_process_activation.py
+Remove-Item Env:RECANDCC_TEST_PROCESS_AUDIO
+```
+
 ## Third-party licences (transcript export)
 
 The DOCX/PDF export (`recandcc export`, #4) adds these dependencies, all imported lazily:
