@@ -311,6 +311,9 @@ build (e.g. PyInstaller) must keep fpdf2 replaceable the same way: a one-dir bun
 as a separate package, not statically merged into the app, per LGPL-3.0 section 4. Owner
 decision 2026-10-27: keep fpdf2.
 
+For Windows packaging, [inventory the staged binaries and notices](windows-payload-inventory.md)
+before signing and retain the inventory with the build evidence.
+
 ## Conventions
 
 - Python 3.12, type hints, docstrings; `ruff` (line length 100) for lint and format.
