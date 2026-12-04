@@ -643,6 +643,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
     try:
+        if sys.platform == "win32":
+            from .windows_setup import SetupInProgress, runtime_guard
+
+            try:
+                with runtime_guard():
+                    return int(args.func(args) or 0)
+            except SetupInProgress as error:
+                parser.exit(1, f"{parser.prog}: {error}\n")
         return int(args.func(args) or 0)
     except KeyboardInterrupt:
         return 130

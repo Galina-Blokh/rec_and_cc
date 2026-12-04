@@ -320,3 +320,7 @@ decision 2026-10-27: keep fpdf2.
 - Logging goes through `logging` (`recandcc.*` loggers), never `print`, outside `cli.py`.
 
 Packaging spike (ADR 0011, follow-up 3): `uv run python scripts/pyinstaller_spike.py` (macOS only) builds an unsigned PyInstaller bundle into the gitignored `build/pyinstaller-spike/` and prints size and start-up timings; it never touches `RecAndCC.app`.
+
+On Windows, executable CLI commands hold a per-user named mutex for their lifetime.
+Setup checks it before changing the installation. If setup is active, retry the
+command after it closes. This also covers source checkouts and direct Python calls.
