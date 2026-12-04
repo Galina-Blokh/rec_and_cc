@@ -34,6 +34,7 @@ import ntpath
 import os
 import sys
 import threading
+from dataclasses import replace
 
 from ..models import AudioProcess
 from .base import ActivityMonitor
@@ -44,6 +45,27 @@ _MIC_KEY = (
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
 )
 _STATE_ACTIVE = 1
+
+
+def _birth(proc) -> float | None:
+    try:
+        return proc.create_time()
+    except Exception:  # access denied, process exited, or unavailable identity
+        return None
+
+
+def _mic_birth(pid: int, full: str) -> float | None:
+    if not pid or not ntpath.isabs(full):
+        return None  # package identity alone cannot own a process-loopback client
+    try:
+        import psutil
+
+        proc = psutil.Process(pid)
+        if ntpath.normcase(proc.exe()) == ntpath.normcase(full):
+            return _birth(proc)
+    except Exception:
+        return None
+    return None
 
 
 class WinActivityMonitor(ActivityMonitor):
@@ -84,6 +106,7 @@ class WinActivityMonitor(ActivityMonitor):
                     name=exe,
                     input_active=False,
                     output_active=True,
+                    creation_time=_birth(proc),
                 )
             except Exception:  # process vanished etc.
                 log.debug("skipping audio session", exc_info=True)
@@ -198,13 +221,7 @@ class WinActivityMonitor(ActivityMonitor):
                 continue
             existing = procs.get(exe)
             if existing:
-                procs[exe] = AudioProcess(
-                    existing.pid,
-                    existing.bundle_id,
-                    existing.name,
-                    input_active=True,
-                    output_active=existing.output_active,
-                )
+                procs[exe] = replace(existing, input_active=True)
             else:
                 procs[exe] = AudioProcess(
                     pid=pid,
@@ -212,6 +229,7 @@ class WinActivityMonitor(ActivityMonitor):
                     name=exe,
                     input_active=True,
                     output_active=False,
+                    creation_time=_mic_birth(pid, full),
                 )
         return list(procs.values())
 

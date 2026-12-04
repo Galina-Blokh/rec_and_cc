@@ -143,7 +143,9 @@ class AppActivity:
 
     def target(self) -> AppTarget:
         """For a per-app tap: the key also matches helpers the app starts later."""
-        return AppTarget((self.key,), tuple(sorted({p.pid for p in self.procs if p.pid})))
+        pids = tuple(sorted({p.pid for p in self.procs if p.pid}))
+        births = {(p.pid, p.creation_time) for p in self.procs if p.pid and p.creation_time}
+        return AppTarget((self.key,), pids, tuple(sorted(births)))
 
 
 def group_activity(
