@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from recandcc.capture import system_win
+from recandcc.capture import mic, system_win
 from recandcc.capture.system_win import WinLoopbackSource
 from recandcc.models import SAMPLE_RATE
 
@@ -173,6 +173,79 @@ def test_silence_gaps_are_zero_filled(pa, monkeypatch):
     finally:
         src.stop()
     assert out.size == SAMPLE_RATE and out.dtype == np.float32 and not out.any()
+
+
+def test_loopback_first_data_padding_is_counted_once(pa, monkeypatch):
+    clock = StepClock()
+    caller = threading.current_thread()
+
+    def monotonic():
+        return 100.55 if threading.current_thread() is caller else clock()
+
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=monotonic))
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+    src.start(sink)
+    try:
+        frames = np.ones((4800, 2), dtype=np.float32)
+        push(pa.stream, frames)
+        sink.wait_samples(1600)
+        assert src.timeline_start == pytest.approx(100.45)
+        clock.advance_and_wait(1.0)
+        # The recorder writes 0.45 s upfront. The worker delivered 0.10 s of data
+        # and now fills only the remaining 0.45 s before the one-second mark.
+        out = sink.wait_samples(8800)
+        assert len(out) == 8800 and not out[1600:].any()
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize(
+    ("frames", "arrival", "position", "overlap"),
+    [(4800, 100.75, 10400, 0), (9600, 100.55, 6400, 800)],
+)
+def test_first_data_after_startup_silence_keeps_all_pcm(
+    pa, monkeypatch, frames, arrival, position, overlap
+):
+    clock = StepClock()
+    caller = threading.current_thread()
+
+    def monotonic():
+        return arrival if threading.current_thread() is caller else clock()
+
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=monotonic))
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+    src.start(sink)
+    try:
+        clock.advance_and_wait(0.50)
+        sink.wait_samples(6400)  # reserve one input buffer for an in-flight first packet
+        push(pa.stream, np.ones((frames, 2), dtype=np.float32))
+        out = sink.wait_samples(position + frames // 3)
+        assert src.timeline_start == 100.0
+        assert src._startup_overlap == overlap
+        assert not out[:position].any() and out[position:].max() > 0.5
+    finally:
+        src.stop()
+
+
+def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch):
+    sd = MagicMock()
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform="win32"))
+    clock = iter([12.1])  # reading the clock again would exhaust it
+    monkeypatch.setattr(mic, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    src = mic.MicSource()
+    src.timeline_origin = 10.0
+    src.start(lambda _frames: None)
+    try:
+        callback = sd.InputStream.call_args.kwargs["callback"]
+        frames = np.zeros((SAMPLE_RATE // 10, 1), dtype=np.float32)
+        callback(frames, len(frames), None, None)
+        callback(frames, len(frames), None, None)
+        assert src.timeline_start == pytest.approx(12.0)
+    finally:
+        src.stop()
 
 
 # ------------------------------------------------------------------ lifecycle

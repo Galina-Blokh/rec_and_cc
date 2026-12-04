@@ -18,6 +18,11 @@ class AudioSource(ABC):
     name: str = "source"
     # What a system-audio source records: "all" (everything) or "app" (one app's processes).
     scope: str = "all"
+    # Optional common monotonic origin, assigned before starting aligned Windows sources.
+    supplies_capture_clock = False
+    timeline_origin: float | None = None
+    # Monotonic time represented by the first delivered block, including a silent block.
+    timeline_start: float | None = None
 
     @abstractmethod
     def start(self, on_frames: FrameCallback) -> None:

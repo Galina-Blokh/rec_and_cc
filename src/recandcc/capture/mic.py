@@ -1,15 +1,16 @@
 """Microphone capture via sounddevice (PortAudio). Works on macOS and Windows.
 
-The PortAudio callback only copies the block into a queue; a worker thread does the
-downmix + resample to 16 kHz mono float32 and invokes the FrameCallback, so the
-real-time audio thread never does more than a memcpy.
+The PortAudio callback copies the block into a queue and timestamps the first Windows
+block. A worker thread downmixes and resamples to 16 kHz mono float32.
 """
 
 from __future__ import annotations
 
 import logging
 import queue
+import sys
 import threading
+import time
 
 import numpy as np
 
@@ -105,8 +106,12 @@ class MicSource(AudioSource):
             rate = self._pick_rate(sd)
             resampler = StreamResampler(rate, SAMPLE_RATE)
             q = self._q = queue.Queue()
+            measure_start = sys.platform == "win32" and self.timeline_origin is not None
+            self.timeline_start = None
 
             def pa_callback(indata, frames, time_info, status):  # PortAudio thread
+                if measure_start and self.timeline_start is None and frames:
+                    self.timeline_start = time.monotonic() - frames / rate
                 if status:
                     log.debug("mic status: %s", status)
                 q.put(indata.copy())

@@ -80,6 +80,13 @@ across platforms.
 
 ## Concurrency model
 
+For ordinary Windows dual-track starts the recorder assigns one monotonic origin before
+opening the WASAPI stream. Both input callbacks timestamp their first nonempty block and
+account for its duration. A loopback starting in silence uses the origin of its gap filler.
+The writer queues any initial gap as a sample count and uses the same offset for live and
+replayed listener blocks. Loopback counts that initial padding once when filling later gaps.
+Room pre-roll and mid-session mic upgrades use their existing alignment paths.
+
 The app is built around one rule: **real-time audio threads never block**. Every slow step
 (resampling, disk, inference, UI) sits behind a queue on its own thread.
 
