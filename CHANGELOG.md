@@ -7,8 +7,6 @@ All notable changes to RecAndCC are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
-
-- Document Windows 11 hardware checks and open verification steps in [the evaluation](docs/EVALUATION.md#windows-11-hardware).
 - Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
   without a key opens the same sign-in once and is written after the key is saved (US-36, #177).
@@ -105,6 +103,7 @@ All notable changes to RecAndCC are documented here. The format is based on
 - ADR 0011: stack and packaging after v0.1 (Proposed) (#57).
 
 ### Changed
+- Document the 2026-12-04 Windows 11 hardware checks and open verification steps in [the evaluation](docs/EVALUATION.md#windows-11-hardware).
 - Meeting summaries default to Qwen3.5 4B (`mlx-community/Qwen3.5-4B-MLX-4bit`, Apache-2.0,
   pinned) instead of Qwen2.5 1.5B (maintainer decision, part of #4). Why: on the synthetic
   mixed en/ru 1-hour fixture (`tests/test_summary_timing.py`) the maintainer's measurement was

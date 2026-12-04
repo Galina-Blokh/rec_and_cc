@@ -7,6 +7,11 @@ tests that check it. The *why* is in [intent.md](intent.md).
 **Status:** ✅ done (v0.1) · 🟡 partial · ⬜ planned. Planned stories from the future-work
 issues (#1–#7) get their acceptance criteria copied in here when they are picked up.
 
+For the Windows results behind US-03/05/07/10/11/12/14/17/25, including Ask, the shortcut,
+call detection, CPU transcription and captions, model loading, offline testing, login and export,
+see the [Windows hardware evaluation](../EVALUATION.md#windows-11-hardware). These checks did not benchmark CPU speed. For US-07, the baseline final WAVs missed the 0.25 s alignment target.
+Across ten minutes the source streams gained 0.303 s of offset; long-session final WAV alignment is unmeasured. [Timing evidence](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+
 | ID | Story | Status |
 |---|---|---|
 | US-01 | Auto-record calls | ✅ |
@@ -37,7 +42,7 @@ issues (#1–#7) get their acceptance criteria copied in here when they are pick
 | US-27 | Meeting summaries and action items | 🟡 opt-in, Apple silicon (MLX) and Windows/Linux (CPU, ONNX Runtime); no quality evaluation yet (#4) |
 | US-22 | Room listening (opt-in) | 🟡 locked screen, CPU and battery not measured (#2) |
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
-| US-28 | Browse past meetings | 🟡 Meeting notes opened on Windows 11, individual note actions still being checked |
+| US-28 | Browse past meetings | 🟡 Meeting notes opened, renamed and refreshed a test session on Windows 11. Other note actions remain under review (#5) |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
 | US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, visual Hebrew ordering still awaits review (#6) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
@@ -415,7 +420,7 @@ its transcript, so that I know what was decided and who does what without reread
 
 - **Given** `summary.enabled = false` (default), **then** no summary is generated and no
   summary model is downloaded or loaded.
-- **Given** `summary.enabled = true` on Apple silicon, **when** a session's final transcript
+- **Given** `summary.enabled = true` with a supported local provider, **when** a session's final transcript
   is saved and final speaker naming is complete (including delayed diarization), **then** a background job (never on the audio or UI threads, and never while
   a recording is in progress: it waits, and pauses between chunks) writes
   `summary.md` next to `transcript.md`: one section per section of the summary template (by
@@ -424,9 +429,9 @@ its transcript, so that I know what was decided and who does what without reread
   The transcript stays in its original languages.
 - **Given** a transcript longer than the model's context, **then** it is summarised in
   chunks and the chunk notes are merged (map-reduce).
-- **Then** the model runs locally (mlx-lm), pinned to an exact Hugging Face commit, loaded
+- **Then** the model runs locally (mlx-lm on Apple silicon or ONNX Runtime on CPU), pinned to an exact Hugging Face commit, loaded
   from the local cache without the network, and downloaded once only on a genuine cache miss.
-- **Given** another platform, or the model missing while offline, **then** the summary is
+- **Given** no local provider is available, or the model is missing while offline, **then** the summary is
   skipped with an INFO log line and a one-time **Summary skipped** notice.
 - **When** I run `recandcc summarize <session_dir>`, **then** that session's `summary.md` is
   (re)written, also with `summary.enabled = false`.

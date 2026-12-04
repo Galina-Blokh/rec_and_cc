@@ -1,5 +1,6 @@
 """Windows audio activity detection. Default render sessions checked on Windows 11 (#5).
 
+The non-packaged microphone consent path was checked with Chrome in a local WebRTC call.
 Packaged-app microphone attribution still needs hardware verification.
 
 Output: pycaw ``AudioUtilities.GetAllSessions()`` enumerates WASAPI render sessions of the
@@ -27,7 +28,7 @@ COM must be initialised on each thread that calls into pycaw; we do it lazily pe
 from __future__ import annotations
 
 # The `pyright: ignore`s below mark Windows-only APIs: comtypes/pycaw are installed, and winreg
-# is typed, only on Windows, while type checking runs on Linux and macOS.
+# is typed, only on Windows, while CI checks types on Linux and Windows.
 import logging
 import ntpath
 import os

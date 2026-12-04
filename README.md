@@ -36,7 +36,7 @@ account, nothing uploaded.
   as much memory again as the default model.
 - 🧠 Local Whisper (`large-v3-turbo`) on the **Apple-silicon GPU** (MLX), with CPU threads
   working alongside: a 1-hour meeting transcribes in about 2–3 minutes. The final transcript is ready a moment
-  after recording stops. See [Windows](#windows) for CPU results and automatic-device support.
+  after recording stops. See [Windows](#windows) for device selection and [the CPU transcription checks](docs/EVALUATION.md#windows-11-hardware).
 - 🟡 Three modes: **Off**, **Ask** (starts recording and asks "Keep it?"), and **Auto**. You
   can also set a different mode per app.
 - 🔐 Permissions are granted from inside the app, with a first-run setup dialog.
@@ -121,8 +121,7 @@ The menu-bar icon shows the state:
 | ⏳ | Transcriptions in progress (number = queued sessions) |
 | ⚠️ (prefix) | A needed permission is missing |
 
-The list covers the macOS menu bar and the Windows tray. Windows availability, including
-native menu fixes and the tested shortcut, is documented [below](#windows).
+The list covers the macOS menu bar and the Windows tray. See the [Windows hardware results](docs/EVALUATION.md#windows-11-hardware) for the native menu and tested shortcut.
 - **Record now** (Windows tray, only while an Ask prompt is pending): answers it with "record".
 - **Mode → Off / Ask / Auto**
 - **Start recording / Stop recording  ⌃⌥R**: manual control. A manual recording only stops
@@ -563,13 +562,16 @@ Windows, delete the folders listed in the table above.
 
 RecAndCC runs as a Windows tray application. Windows 11 hardware checks verified Chrome
 media detection, microphone capture and default-output WASAPI loopback. Windows records
-the full default output. A real login and a call with a second participant still need checking.
+the full default output. In the baseline WAVs, matching tones were 0.4–0.5 s apart (target 0.25 s).
+A separate ten-minute capture-source check showed 0.303 s of offset growth; long-session final WAVs remain unmeasured.
+A real login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
-At baseline `3d8734a5012d`, the native menu could stop accepting clicks, Keep could terminate
-the tray, and automatic Whisper selection could fail on a GPU without its runtime libraries.
-For the transcription failure, set `transcription.device = "cpu"`. The recording shortcut on
-that revision is Ctrl+Alt+R. See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware)
-for the corresponding fixes, the speaker-model download repair and their review status.
+[The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep.
+For checkouts without [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a held menu can lose clicks.
+On the test laptop, automatic Whisper selection failed on the first inference. Use `transcription.device = "cpu"`
+until your checkout includes [the device fix](https://github.com/Galina-Blokh/rec_and_cc/pull/219).
+The default at tested revision `3d8734a5012d` is Ctrl+Alt+R. [PR #221](https://github.com/Galina-Blokh/rec_and_cc/pull/221) changes the Windows default to Ctrl+Shift+R.
+See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware) for the tests and speaker-model download repair.
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc
