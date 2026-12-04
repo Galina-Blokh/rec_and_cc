@@ -313,6 +313,9 @@ decision 2026-10-27: keep fpdf2.
 
 ## Conventions
 
+For Windows packaging, [inventory the staged binaries and notices](windows-payload-inventory.md)
+before signing and retain the inventory with the build evidence.
+
 - Python 3.12, type hints, docstrings; `ruff` (line length 100) for lint and format.
 - Modules depend only on `models.py`, `config.py` and the `base.py` interfaces, never on each
   other's internals. Platform code is imported lazily through `create_*()` factories.

@@ -116,8 +116,17 @@ def inventory(stage: Path) -> dict:
 
 def is_notice(path: Path) -> bool:
     names = ("license", "licence", "copying", "copyright", "notice")
-    return path.name.lower().startswith(names) or any(
-        part.lower() in {"licenses", "licences"} for part in path.parts
+    if path.suffix.lower() in {".py", ".pyc", ".pyd", ".dll", ".exe"}:
+        return False
+    parts = [part.lower() for part in path.parts]
+    stem = re.sub(r"[^a-z0-9]", "", path.stem.lower())
+    if stem.startswith(names) or (
+        stem.startswith(("thirdparty", "3rdparty")) and any(word in stem for word in names)
+    ):
+        return True
+    return (len(parts) > 2 and parts[0].startswith("v-") and parts[1] == "licenses") or any(
+        previous.endswith(".dist-info") and current == "licenses"
+        for previous, current in zip(parts, parts[1:], strict=False)
     )
 
 

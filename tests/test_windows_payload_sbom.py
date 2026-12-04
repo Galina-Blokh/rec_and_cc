@@ -53,7 +53,7 @@ def test_inventory_records_payload_paths_digests_and_wheel_ownership(stage):
     assert (
         binary["hashes"][0]["content"] == hashlib.sha256(b"synthetic native component").hexdigest()
     )
-    assert str(folder) not in json.dumps(bom)
+    assert folder.name not in json.dumps(bom)
     assert "rcc.exe" in components and "RecAndCC.exe" in components
     assert bom == sbom.inventory(folder)
 
@@ -68,6 +68,30 @@ def test_missing_notice_is_visible_and_wrong_revision_refuses_output(stage):
         sbom.inventory(folder)
 
 
+def test_includes_third_party_notice_and_excludes_license_parser_code(stage):
+    folder, runtime, dist = stage
+    site = dist.parent
+    extra = site / "recandcc" / "ThirdPartyNotices.txt"
+    extra.write_text("fixture third-party notice")
+    parser = site / "recandcc" / "licenses" / "parser.py"
+    parser.parent.mkdir()
+    parser.touch()
+    with (dist / "RECORD").open("a") as record:
+        record.write("recandcc/ThirdPartyNotices.txt,,\nrecandcc/licenses/parser.py,,\n")
+    entries = {c["name"]: c for c in sbom.inventory(folder)["components"]}
+    assert extra.relative_to(folder).as_posix() in entries
+    assert extra.relative_to(folder).as_posix() in [
+        p["value"] for p in entries["recandcc"]["properties"]
+    ]
+    assert parser.relative_to(folder).as_posix() not in entries
+    inputs = runtime / "build-inputs.json"
+    build = json.loads(inputs.read_text())
+    build["git_commit"] = "b" * 40
+    inputs.write_text(json.dumps(build))
+    with pytest.raises(ValueError, match="revision"):
+        sbom.inventory(folder)
+
+
 def test_refuses_outside_tree_before_reading_metadata(stage, tmp_path_factory):
     folder, runtime, _ = stage
     outside = tmp_path_factory.mktemp("outside")
@@ -79,4 +103,20 @@ def test_refuses_outside_tree_before_reading_metadata(stage, tmp_path_factory):
     else:
         link.symlink_to(outside, target_is_directory=True)
     with pytest.raises(ValueError, match="junction"):
+        sbom.inventory(folder)
+
+
+@pytest.mark.parametrize(
+    "case,message", [("unexpected", "clean stage"), ("packages", "Wheel metadata")]
+)
+def test_refuses_unknown_file_or_package_set(stage, case, message):
+    folder, runtime, _ = stage
+    if case == "unexpected":
+        (folder / "unexpected.txt").touch()
+    else:
+        path = runtime / "build-inputs.json"
+        inputs = json.loads(path.read_text())
+        inputs["packages"]["uninstalled"] = "1"
+        path.write_text(json.dumps(inputs))
+    with pytest.raises(ValueError, match=message):
         sbom.inventory(folder)

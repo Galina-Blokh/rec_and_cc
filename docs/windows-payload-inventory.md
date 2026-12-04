@@ -3,10 +3,14 @@
 Point the build tool at a clean staging folder with the GUI and console launchers,
 the version pointer and its single versioned runtime. It reads wheel metadata and
 hashes every staged EXE, DLL, PYD and discovered license or notice. Run it before
-signing and repeat on the signed files for the release record.
+signing and repeat on the signed files for the release record. Use PowerShell 7
+for UTF-8 output without a byte-order mark. The [runtime builder](adr/0015-windows-runtime.md)
+writes `build-inputs.json` with the Git revision, Python version and wheel versions.
+Put that runtime in `v-<40-digit-commit>`, copy its directory name to `current.txt`,
+and keep both [native launchers](windows-launchers.md) beside it.
 
 ~~~powershell
-python scripts/windows/payload_sbom.py $stage | Set-Content -Encoding utf8 $bomPath
+uv run python scripts/windows/payload_sbom.py $stage | Set-Content -Encoding utf8 $bomPath
 if ($LASTEXITCODE) { throw 'Windows inventory failed' }
 ~~~
 
