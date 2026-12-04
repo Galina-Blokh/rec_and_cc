@@ -656,7 +656,7 @@ def test_a_marker_that_cannot_be_deleted_does_not_hold_the_session_back(monkeypa
     monkeypatch.setattr(Path, "unlink", locked)
     clear_writing(tmp_path)  # retries, logs, never raises
     monkeypatch.undo()
-    assert (tmp_path / SessionInfo.WRITING_MARKER).exists()
+    assert list(tmp_path.glob(SessionInfo.WRITING_MARKER + ".*"))
     stub = StubTranscriber()
     q = TranscriptionQueue(stub)
     q.submit(_s("w", tmp_path))

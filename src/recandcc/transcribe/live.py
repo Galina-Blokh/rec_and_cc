@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from ..metrics import latency_stats, log_session_metrics, rounded
-from ..models import SAMPLE_RATE, Segment, SessionInfo, Track
+from ..models import SAMPLE_RATE, Segment, SessionInfo, Track, worker_claims
 from .engine import MIN_LANGUAGE_CONFIDENCE, SPEAKERS, Transcriber, diarized_tracks
 from .live_speakers import LOAD_GRACE_S, SpeakerLabeler
 from .merge import ECHO_TOLERANCE_S, dedupe_echo, merge_tracks
@@ -683,8 +683,11 @@ class LiveTranscriber:
             if not Path(session.directory).exists():
                 log.info("session %s was deleted; no live transcript written", session.id)
                 return
-            self._result = self.transcriber.write_final(session, segs, duration, self._diarization)
-            self._save_metrics(session)
+            with worker_claims.protect_session(session):
+                self._result = self.transcriber.write_final(
+                    session, segs, duration, self._diarization
+                )
+                self._save_metrics(session)
         log.info(
             "session %s: live transcript final, %d segments (%d regions, %d failed)",
             session.id,

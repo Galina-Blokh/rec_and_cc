@@ -300,7 +300,7 @@ def _replace_json(target: Path, text: str) -> None:
 # only this set, never the file: no read on the engine thread, no reader blocking the unlink
 # on Windows, and a WRITING_MARKER left by an earlier run (quit or crash before the disk
 # recovered) doesn't block, as that writer is gone and the audio is as final as it gets.
-_writing: set[Path] = set()
+_writing: dict[Path, list[worker_claims.Claim]] = {}
 _writing_lock = threading.Lock()
 _CLEAR_TRIES, _CLEAR_WAIT_S = 50, 0.1
 
@@ -308,12 +308,9 @@ _CLEAR_TRIES, _CLEAR_WAIT_S = 50, 0.1
 def mark_writing(directory: Path) -> None:
     """A writer of this session is still finishing its WAV in the background. The marker
     file is only a hint for recovery after a crash. Never raises."""
+    claim = worker_claims.Claim(Path(directory), worker_claims.WRITING)
     with _writing_lock:
-        _writing.add(Path(directory))
-    try:
-        (Path(directory) / SessionInfo.WRITING_MARKER).touch()
-    except OSError as e:
-        log.warning("could not mark a session as still writing (%s)", type(e).__name__)
+        _writing.setdefault(Path(directory), []).append(claim)
 
 
 def clear_writing(directory: Path) -> None:
@@ -321,17 +318,13 @@ def clear_writing(directory: Path) -> None:
     marker for a few seconds (something has it open), so call it off latency-sensitive
     threads."""
     with _writing_lock:
-        _writing.discard(Path(directory))
-    marker = Path(directory) / SessionInfo.WRITING_MARKER
-    for attempt in range(_CLEAR_TRIES):
-        try:
-            marker.unlink(missing_ok=True)
+        claims = _writing.get(Path(directory))
+        if not claims:
             return
-        except OSError as e:
-            if attempt + 1 == _CLEAR_TRIES:
-                log.warning("could not delete a session's writing marker (%s)", type(e).__name__)
-            else:
-                time.sleep(_CLEAR_WAIT_S)
+        claim = claims.pop()
+        if not claims:
+            del _writing[Path(directory)]
+    claim.close(_CLEAR_TRIES, _CLEAR_WAIT_S)
 
 
 def still_writing(directory: Path) -> bool:
@@ -378,11 +371,15 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
-def hold_recording_lock(directory: Path) -> Path:
+def hold_recording_lock(directory: Path, claim: worker_claims.Claim | None = None) -> Path:
     """Mark ``directory`` as being recorded by this process (``recandcc record``): startup
     recovery leaves it alone while this pid is alive. Remove the returned file when done."""
     lock = Path(directory) / RECORDING_LOCK
-    lock.write_text(str(os.getpid()), encoding="utf-8")
+    with lock.open("x", encoding="ascii") as stream:
+        stream.write(str(os.getpid()))
+        stream.flush()
+        if claim is not None:
+            claim.bind_recording_lock(stream.fileno())
     return lock
 
 

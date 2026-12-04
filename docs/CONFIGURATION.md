@@ -150,6 +150,16 @@ post-session pass.
 | `reasoning_effort` | `"xhigh"` | How hard the cloud model thinks: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. OpenAI gets it as `reasoning.effort` (`max` as `xhigh`); Claude gets it as `output_config.effort` with `none` and `minimal` as `low`, and `xhigh` as `high` on Opus and Sonnet 4.6. The answer gets `max_tokens` (at least 4000) and the thinking eight times that. An unknown value logs a warning and uses `xhigh`. Ignored for `local` |
 | `prompt` | the default prompt | What every summary asks for, local and cloud alike, above the transcript (a local summary gives it in the system message of each section's call). The default names the six sections of the built-in template, in the same order: "Summarize this meeting using only the transcript. Include updates by person, explicit decisions, action items with owners and deadlines, and unresolved questions. Attach timestamps to decisions and actions. Preserve uncertainty. Never invent names, assignments, commitments, or explanations. Flag unclear transcription." A cloud transcript over 400,000 characters is summarised in parts first, each with this prompt. Empty or not text: the default, with a warning. The default is not written to `config.toml`, only a changed prompt is |
 
+If a summary completed while a worker was busy, use **Summarize again** after it finishes.
+A current claim from an exited local worker is recognized even after a reboot. An older empty
+marker, a missing private receipt, a synced claim from another computer or a sync-conflict copy
+can still block a move. A restart alone cannot establish where such a marker came from.
+To recover one manually, quit RecAndCC and stop recording/transcription commands on every computer
+that uses the library. Only after you can verify they have all stopped, open the meeting folder
+and show hidden files (Finder **Command–Shift–.**, or Explorer **View → Show → Hidden items**).
+For a finished meeting, remove only the confirmed abandoned `.writing`, `.labels-pending`,
+`.recording.lock` or individual worker marker, then request another summary. Keep any marker whose owner is still running or uncertain.
+
 ## `[export]`
 
 | Key | Default | Description |

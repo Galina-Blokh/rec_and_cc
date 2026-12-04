@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from ..config import Config
-from ..models import SessionInfo, recording_lock_held, still_writing, worker_claims
+from ..models import SessionInfo, still_writing, worker_claims
 from .summary_topic import words
 
 log = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def _eligible(d: Path, cfg: Config, info: SessionInfo) -> bool:
         or not info.transcribed
     ):
         return False
-    return not (still_writing(d) or recording_lock_held(d) or (d / info.DISCARD_MARKER).exists())
+    return not (still_writing(d) or (d / info.DISCARD_MARKER).exists())
 
 
 def after_summary(directory: Path, cfg: Config, topic: str) -> Path:

@@ -29,7 +29,7 @@ import numpy as np
 
 from ..config import TranscriptionConfig
 from ..metrics import log_session_metrics, rounded
-from ..models import SAMPLE_RATE, Segment, SessionInfo, Track, TriggerKind
+from ..models import SAMPLE_RATE, Segment, SessionInfo, Track, TriggerKind, worker_claims
 from . import callnames, names, voices
 from .chunking import Chunk, find_speech, load_track, merge_labelled, slice_chunk
 from .diarize import Diarizer, Turn, label_speakers, model_path
@@ -607,7 +607,7 @@ class Transcriber:
         `progress` receives 0.0..1.0 (fraction of speech audio done); it may be called from a
         worker thread. Raises on failure (nothing is marked transcribed or deleted then).
         """
-        with self._run_lock:
+        with self._run_lock, worker_claims.protect_session(session):
             return self._run(session, progress)
 
     def _word_tracks(self, session: SessionInfo) -> tuple[Track, ...]:
@@ -753,6 +753,16 @@ class Transcriber:
         background as soon as they are ready (WAVs are deleted only after that). Returns the
         segments written now.
         """
+        with worker_claims.protect_session(session):
+            return self._write_final(session, segments, duration, diarization)
+
+    def _write_final(
+        self,
+        session: SessionInfo,
+        segments: list[Segment],
+        duration: float,
+        diarization: Future | None,
+    ) -> list[Segment]:
         # A "forget all" after this drops our voice writes; it counts from when the session
         # was recorded, so one recorded or queued before a forget keeps no voice data either.
         gen = session.voices_generation
@@ -769,14 +779,18 @@ class Transcriber:
                 turns = diarization.result(timeout=self.diarize_wait_s)
             except TimeoutError:
                 log.info("session %s: speaker labels follow when diarization ends", session.id)
-                _set_labels_pending(session.directory, True)  # before transcribed is saved
-                with voices.NAMING_LOCK:
-                    self._write(session, segments, duration)
-                with self._init_lock:  # before the callback, which may run right away
-                    self._label_waiters[_dir_key(session.directory)] = (self.clock(), [])
-                diarization.add_done_callback(
-                    lambda f: self._relabel_later(session, segments, duration, f, gen)
-                )
+                claim = worker_claims.Claim(session.directory, worker_claims.LABELS)
+                try:
+                    with voices.NAMING_LOCK:
+                        self._write(session, segments, duration)
+                    with self._init_lock:  # before the callback, which may run right away
+                        self._label_waiters[_dir_key(session.directory)] = (self.clock(), [])
+                    diarization.add_done_callback(
+                        lambda f: self._relabel_later(session, segments, duration, f, gen, claim)
+                    )
+                except BaseException:
+                    claim.close()
+                    raise
                 return segments
             except Exception:  # noqa: BLE001 - cancelled; diarization is optional
                 turns = None
@@ -995,6 +1009,7 @@ class Transcriber:
         duration: float,
         future: Future,
         gen: int | None = None,
+        claim: worker_claims.Claim | None = None,
     ) -> None:
         """Done-callback of a slow diarization: rewrite the transcript with speaker labels."""
         try:
@@ -1025,7 +1040,6 @@ class Transcriber:
         except Exception:  # noqa: BLE001 - runs on the diarizer thread; must not raise
             log.exception("session %s: could not add speaker labels", session.id)
         finally:
-            _set_labels_pending(session.directory, False)  # first: _drop_audio can raise
             try:
                 if Path(session.directory).exists():
                     self._drop_audio(session)
@@ -1033,20 +1047,10 @@ class Transcriber:
                 log.warning(
                     "session %s: could not delete the audio (%s)", session.id, type(e).__name__
                 )
+            finally:
+                if claim is not None:
+                    claim.close()
             self._labels_final(session)
-
-
-def _set_labels_pending(directory: Path, pending: bool) -> None:
-    """Create or remove the marker that keeps retention off a session's audio. Best effort:
-    without it retention may delete the audio early, which only costs the speaker labels."""
-    marker = Path(directory) / SessionInfo.LABELS_PENDING_MARKER
-    try:
-        if pending:
-            marker.touch()
-        else:
-            marker.unlink(missing_ok=True)
-    except OSError as e:
-        log.warning("could not update %s: %s", marker.name, e)
 
 
 def transcribe_directory(path: Path, cfg: TranscriptionConfig) -> list[Segment]:

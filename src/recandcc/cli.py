@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import logging
 import os
@@ -156,27 +157,43 @@ def _transcribe_now(cfg, session) -> None:
 def cmd_record(args) -> int:
     setup_logging(to_file=False, level=logging.INFO if args.verbose else logging.WARNING)
     cfg = load_config()
-    from .models import TriggerKind, hold_recording_lock
+    from .models import TriggerKind, hold_recording_lock, worker_claims
     from .recorder import Recorder
 
     rec = Recorder(cfg)
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     session = rec.start(TriggerKind.MANUAL, "manual", record_mic=False if args.no_mic else None)
-    # Held until this command is done (also through its transcription): the app's startup
-    # recovery never finishes a session a live `recandcc record` still owns.
+    claim = worker_claims.Claim(session.directory, worker_claims.RECORDING)
     try:
-        lock = hold_recording_lock(session.directory)
-    except OSError:
-        rec.stop()
-        raise
-    try:
-        return _record_session(args, cfg, rec, session, stop)
+        try:
+            lock = hold_recording_lock(session.directory, claim)
+        except OSError:
+            rec.stop()
+            raise
+        try:
+            return _record_session(args, cfg, rec, session, stop, lock, claim)
+        finally:
+            try:
+                lock.unlink(missing_ok=True)
+            except OSError:
+                claim.close(keep_marker=True)  # preserve proof of the leftover numeric lock
+                log.warning("could not clear recording lock")
     finally:
-        lock.unlink(missing_ok=True)  # also when stop() deleted a too-short session
+        claim.close()
 
 
-def _record_session(args, cfg, rec, session, stop: threading.Event) -> int:
+def _release_finished_pid_lock(session, lock: Path, claim) -> None:
+    from .models import SessionInfo
+
+    if session is not None and claim.published:
+        with contextlib.suppress(OSError, KeyError, TypeError, ValueError):
+            stored = SessionInfo.load(session.directory)
+            if stored.id == session.id and stored.ended_at:
+                lock.unlink(missing_ok=True)
+
+
+def _record_session(args, cfg, rec, session, stop: threading.Event, lock: Path, claim) -> int:
     print(f"Recording to {session.directory} (tracks: {', '.join(map(str, session.tracks))})")
     live: LiveTranscriber | None = None
     transcriber: Transcriber | None = None
@@ -206,6 +223,7 @@ def _record_session(args, cfg, rec, session, stop: threading.Event) -> int:
         stop.wait(0.25)
     print()
     result = rec.stop()
+    _release_finished_pid_lock(result, lock, claim)
     silent = rec.silent_tracks()
     if silent:
         print(
@@ -242,8 +260,12 @@ def cmd_transcribe(args) -> int:
     cfg = load_config()
     from .models import SessionInfo
 
-    session = SessionInfo.load(Path(args.session_dir).expanduser())
-    _transcribe_now(cfg, session)
+    try:
+        session = SessionInfo.load(SessionInfo.locate(Path(args.session_dir).expanduser()))
+        _transcribe_now(cfg, session)
+    except (FileNotFoundError, BlockingIOError):
+        print("Meeting unavailable or busy; retry transcription.", file=sys.stderr)
+        return 1
     return 0
 
 
