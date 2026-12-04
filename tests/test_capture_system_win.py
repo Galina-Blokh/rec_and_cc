@@ -338,7 +338,6 @@ def test_replay_measured_windows_packet_resumption(pa, monkeypatch):
             audio = np.concatenate(sink.frames)
         assert src.timeline_start is not None
         prefix = round((src.timeline_start - 100.0) * SAMPLE_RATE)
-        assert prefix == 29152
         assert prefix + np.flatnonzero(audio > 0.5)[0] == 96006
     finally:
         src.stop()

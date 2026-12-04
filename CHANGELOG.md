@@ -38,7 +38,7 @@ All notable changes to RecAndCC are documented here. The format is based on
 - Windows dual-track recordings and live captions share one timeline. When the microphone
   opens later, `me.wav` begins with the matching duration of silence (#224).
 - Windows loopback recordings use native packet times when playback resumes, keeping a
-  quiet interval from shifting the next speaker's words earlier in the recording.
+  quiet interval from shifting the next speaker's words earlier in the recording (#227).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"
