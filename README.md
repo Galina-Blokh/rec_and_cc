@@ -41,8 +41,8 @@ account, nothing uploaded.
   after recording stops. See [Windows](#windows) for device selection and [the CPU transcription checks](docs/EVALUATION.md#windows-11-hardware).
 - 🟡 Three modes: **Off**, **Ask** (starts recording and asks "Keep it?"), and **Auto**. You
   can also set a different mode per app.
-- 🔐 Permissions are granted from inside the app, with a first-run setup dialog.
-- 💻 macOS today (14.4+). Windows 11 hardware results and open fixes are listed under [Windows](#windows).
+- 🔐 On macOS, a first-run setup dialog guides you through permissions. On Windows, the tray can open microphone privacy settings.
+- 💻 macOS 14.4+ menu-bar app and Windows 11 tray app. [Run the Windows app from source](#windows).
 
 Transcripts are saved to **`~/Documents/Transcribes/<date>/<time>_<app>/`**:
 
@@ -594,7 +594,7 @@ new descendants, and reacquired a restarted application. Matching tones in the e
 full-output WAVs were 0.4–0.5 s apart. [Windows process-capture measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7421808851) · [Alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224)
 In a 613-second recording on a combined candidate of the startup and resume fixes, the system tone led the
 microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
-final capture source, the system tone led the microphone by 80 and 100 ms (20 ms bins).
+all-system loopback source at `059efb3b2ec8`, the system tone led the microphone by 80 and 100 ms (20 ms bins).
 Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 The Windows CPU install works without NVIDIA's optional runtime. With automatic device
@@ -622,7 +622,8 @@ for tested actions and the Run-key check.
 
 **Settings…** in the tray opens a native Windows dialog. On Windows 11 at 200% scaling,
 Windows UI Automation identified all 14 interactive controls. Live captions and the Ask
-prompt remained responsive while Settings was open. [Windows settings checks](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7419606283)
+prompt remained responsive while Settings was open. On a hosted Windows Server 2025 desktop, NVDA also
+read the controls and the validation error. [Laptop checks](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7422234862) · [NVDA checks](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7423539005)
 
 ## Documentation
 

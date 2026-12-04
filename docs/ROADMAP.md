@@ -49,17 +49,41 @@ acceptance criteria.
       silicon; Windows/Linux on the CPU through ONNX Runtime), the meeting notes view and
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
 - [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
-      The baseline two-track recording missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). On a combined candidate of the startup and resume fixes,
-      the system tone led the microphone by 100 ms at two markers ten minutes apart (20 ms bins). A short check on
-      the final capture source measured leads of 80 and 100 ms. See [the Windows 11 measurements,
-      proposed fixes and open checks](EVALUATION.md#windows-11-hardware), including endpoint switching, a fresh login and an external call.
-      [Settings](https://github.com/Galina-Blokh/rec_and_cc/issues/206) uses a native Windows dialog.
-      On Windows 11 at 200% scaling, UI Automation read the names and roles of all 14 controls.
-      Tab, Shift+Tab, Space, Enter and Escape worked. A human screen-reader session, switching
-      high contrast and moving between monitors with different scaling are still unverified. The owner can prioritize
-      [per-app capture](https://github.com/Galina-Blokh/rec_and_cc/issues/209),
-      [installer packaging](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
-      [code signing](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
+  [Status on 2026-12-04](https://github.com/Galina-Blokh/rec_and_cc/commit/87baf8f27a36b2eef1a9c1e3a8accfcd46ae1d2f).
+  - **Two-track timing.** The baseline missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224).
+    With the startup and resume fixes together, the system tone led the mic by 100 ms at two markers ten
+    minutes apart (20 ms bins). A short check on the all-system loopback source at `059efb3b2ec8`
+    measured leads of 80 and 100 ms. [Windows 11 measurements](EVALUATION.md#windows-11-hardware)
+  - **Capture scope.** By default, Others records all apps playing on the default output device.
+    On Windows 11 build 22000 or later, `detection.system_audio_scope = "app"` requests the triggering
+    app's process tree. If startup cannot confirm it, the tray reports full-output capture or missing
+    system audio. If the confirmed app exits, its track stays silent until a unique active replacement
+    is verified. [Configuration and call transitions](CONFIGURATION.md#windows-application-audio)
+  - **Per-app checks.** On build 26200, isolated Chrome and Edge profiles recorded in Auto and after a
+    scripted Ask response. The first Edge launch timed out and the rerun passed. Synthetic tones verified
+    unrelated-process exclusion and capture of descendants. With the mic off and a silent substitute for
+    full output, direct recorder tests widened a media session for an independent call app and narrowed
+    a room session to the call app.
+    [Browser and isolation checks](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7424094040) ·
+    [Recorder transitions](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7423431379)
+  - **Settings.** Windows 11 UI Automation identified all 14 controls at 200% scaling. On a hosted
+    Windows Server 2025 desktop, NVDA 2026.1 read the controls and validation error during keyboard tests.
+    A screen-reader session with a person, high-contrast switching and moving between displays with
+    different scaling remain unchecked. [Laptop and NVDA results](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7423539005)
+  - **Packaging.** Developers can build an [unsigned per-user x64 installer](https://github.com/Galina-Blokh/rec_and_cc/pull/260)
+    and generate an [inventory of binaries and notices](https://github.com/Galina-Blokh/rec_and_cc/pull/258).
+    Install, same-version repair, reinstall and uninstall worked with a separate test app ID on the
+    Windows 11 development laptop. That run did not test an older-version upgrade or a clean physical
+    Windows 11 installation under a standard user. [Installer results](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7422652206)
+  - **Release signing.** SignTool accepted the timestamped Inno Setup compiler installer and rejected
+    a copy with one byte changed. RecAndCC still needs an approved publisher credential and a signed
+    release. SmartScreen and Smart App Control need separate checks on a fresh Windows system.
+    [Signing results](https://github.com/Galina-Blokh/rec_and_cc/issues/207#issuecomment-7418683895)
+  - **Physical checks still open.** Verify startup after sign-out and sign-in, headset or second-output
+    switching, a consented call with a second participant, and packaged-app microphone detection.
+    Packaged Teams call audio also needs testing. An unattributed active Teams WebView triggers an
+    announced fallback. [Outstanding Windows checks](EVALUATION.md#windows-11-hardware) ·
+    [Per-app tracking](https://github.com/Galina-Blokh/rec_and_cc/issues/209)
 - [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
       right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
       `language_models` routing to a pinned ivrit.ai Whisper (#85), right-to-left captions and
