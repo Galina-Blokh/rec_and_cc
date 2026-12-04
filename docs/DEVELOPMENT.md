@@ -122,6 +122,13 @@ routing test also needs the pinned ivrit.ai model in the cache.
   that open sockets themselves aren't covered. The `slow` variants load the real Whisper
   models from disk (skipped if not cached); with the speaker model on disk too, they must
   make no attempt at all.
+- On Windows, run `uv run pytest -m slow tests/test_windows_live_integration.py --no-cov`
+  for real CPU inference on locally synthesized speech. It uses the default model and Microsoft
+  desktop SAPI voices. A missing Russian desktop voice skips only the bilingual case.
+  Run again with cached weights for the offline check. To collect private timings add
+  `-o junit_family=xunit1 --junitxml=<private-path>`. Publish only scalar counts, scores and
+  timing values. Keep XML, logs and transcript files local. Visible captions and physical
+  capture have their own evidence in #5.
 - **`test_mac_native.py`** runs only on macOS when `bin/rcc-audiotap` exists. It plays
   audio with `afplay`/`say` and checks that it is detected and captured.
 - **Type checking**: `pyright` in basic mode over `src/` (config in `pyproject.toml`). CI runs it
