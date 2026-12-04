@@ -287,6 +287,8 @@ def _call(argv: list[str], stdin: str | None, cwd: Path, env: dict) -> tuple[int
 def _kill_users_of(folder: Path) -> None:
     """Kill processes still using ``folder`` (their working folder is in it): a helper that
     detached into a session of its own and so survived the process-group kill."""
+    if sys.platform == "win32":
+        return  # Windows uses taskkill /T in _kill_tree.
     try:
         found = subprocess.run(  # noqa: S603 - a fixed command
             ["/usr/sbin/lsof", "-t", "+D", str(folder)],

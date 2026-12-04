@@ -728,7 +728,7 @@ class TrayApp:
             Item(
                 "Record now",
                 lambda: self._answer(st().prompt_id, "record"),
-                visible=lambda _i: st().status == PROMPTING,
+                visible=lambda _i: st().status == PROMPTING,  # pyright: ignore[reportArgumentType] - pystray evaluates callables
             ),
             Item(
                 "Mode",
@@ -766,7 +766,7 @@ class TrayApp:
             Item(
                 "Open live transcript",
                 self._open_live,
-                enabled=lambda _i: bool(self._live_dir),
+                enabled=lambda _i: bool(self._live_dir),  # pyright: ignore[reportArgumentType] - pystray evaluates callables
             ),
             pystray.Menu.SEPARATOR,
             Item("Open transcripts folder", self._open_folder),

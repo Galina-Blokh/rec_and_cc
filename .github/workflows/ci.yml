@@ -45,3 +45,7 @@ jobs:
       - name: Unit tests (fast; model-free)
         # Coverage floor (#16) is enforced here, not in pyproject, so local subset runs don't fail on it.
         run: uv run --locked pytest -v --cov-fail-under=70
+      - name: Type-check Windows dependencies and platform APIs
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        # As in lint, the Pyright wrapper fetches its npm package outside the uv.lock hashes.
+        run: uv run --locked pyright

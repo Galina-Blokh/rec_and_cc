@@ -85,6 +85,8 @@ def _kill(proc: subprocess.Popen) -> None:
 
 def raise_settings() -> None:
     """Bring the open settings window to the front (SIGUSR1: the helper handles it)."""
+    if sys.platform == "win32":
+        return  # the settings helper is macOS-only
     with _proc_lock:
         proc = _proc
     if proc is not None and _ready.is_set() and proc.poll() is None:

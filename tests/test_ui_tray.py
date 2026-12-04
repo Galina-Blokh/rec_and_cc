@@ -3,7 +3,7 @@ events reaching the Tk search window, and that window's submit/open hooks; the e
 "Delete audio after" items. pystray and Pillow are stubbed; the Tk widgets themselves are
 checked by hand on Windows.
 
-Stories: US-15, US-20, US-25, US-28.
+Stories: US-03, US-11, US-15, US-20, US-25, US-28.
 """
 
 from __future__ import annotations
@@ -67,6 +67,23 @@ def _app(tray):
     app._summary_open, app._naming_lock = False, threading.Lock()
     app._notify = lambda title, msg: app.notices.append((title, msg))
     return app
+
+
+def test_record_now_and_live_transcript_follow_state_after_menu_creation(tray):
+    app = _app(tray)
+    state = types.SimpleNamespace(status=tray.RECORDING)
+    app.ctrl.engine = types.SimpleNamespace(state=state)
+    app._live_dir = None
+    items = {i[0]: i for i in app._menu() if i and isinstance(i[0], str)}
+    record_visible = items["Record now"].kw["visible"]
+    live_enabled = items["Open live transcript"].kw["enabled"]
+    assert not record_visible(None)
+    assert not live_enabled(None)
+
+    state.status = tray.PROMPTING
+    app._live_dir = "live-session"
+    assert record_visible(None)
+    assert live_enabled(None)
 
 
 def test_search_menu_item_opens_the_window(tray):
