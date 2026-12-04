@@ -15,15 +15,12 @@ from pathlib import Path
 
 U = ct.windll.user32
 K = ct.windll.kernel32
-
-
-class CheckFailed(Exception):
-    pass
+K.CreateJobObjectW.restype = K.OpenJobObjectW.restype = wt.HANDLE
 
 
 def check(ok, stage):
     if not ok:
-        raise CheckFailed(stage)
+        raise SystemExit(f"NVDA_CHECK failed={stage}")
 
 
 def until(fn, stage, seconds=8):
@@ -32,21 +29,23 @@ def until(fn, stage, seconds=8):
         if result := fn():
             return result
         time.sleep(0.04)
-    raise CheckFailed(stage)
+    raise SystemExit(f"NVDA_CHECK failed={stage}")
 
 
 def owned_job(base):
     # Enrol this supervisor before launching anything. All descendants inherit the job.
     name = f"Local\\RecAndCCReader{os.getpid()}"
-    K.CreateJobObjectW.restype = wt.HANDLE
     job = wt.HANDLE(K.CreateJobObjectW(None, name))
     limits = ct.create_string_buffer(144)  # x64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION
     ct.c_uint32.from_buffer(limits, 16).value = 0x2000  # BasicLimitInformation.LimitFlags
     check(ct.sizeof(wt.HANDLE) == 8 and K.SetInformationJobObject(job, 9, limits, 144), "job")
     check(K.AssignProcessToJobObject(job, wt.HANDLE(-1)), "job-assignment")
-    keys = ("SystemRoot", "WINDIR", "SystemDrive", "PATH", "ProgramFiles")
-    env = {k: os.environ[k] for k in keys}
-    env.update(TEMP=str(base), TMP=str(base), RCC_READER_QA=str(base), RCC_READER_JOB=name)
+    keys = (
+        "SystemRoot WINDIR SystemDrive PATH ProgramFiles ProgramData COMSPEC PROCESSOR_ARCHITECTURE"
+    )
+    env = {k: os.environ[k] for k in keys.split()}
+    env.update(dict.fromkeys(("TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE"), str(base)))
+    env.update(RCC_READER_QA=str(base), RCC_READER_JOB=name)
     cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "journey"]
     # The OS closes the job handle when this supervisor exits, killing surviving descendants.
     return subprocess.run(cmd, env=env, timeout=240, check=False).returncode  # noqa: S603
@@ -72,13 +71,14 @@ PROFILE = {
 }
 
 
-def focus(root):
+def focus(root, *, handle=False):
     # GUITHREADINFO begins with size, flags, active HWND and focused HWND.
     buf = ct.create_string_buffer(72)
     ct.c_uint32.from_buffer(buf).value = len(buf)
     thread = U.GetWindowThreadProcessId(wt.HWND(root), None)
     check(U.GetGUIThreadInfo(thread, buf), "thread-focus")
-    return U.GetDlgCtrlID(wt.HWND(ct.c_void_p.from_buffer(buf, 16).value))
+    window = wt.HWND(ct.c_void_p.from_buffer(buf, 16).value)
+    return window if handle else U.GetDlgCtrlID(window)
 
 
 def is_ours(root):
@@ -87,12 +87,10 @@ def is_ours(root):
     return U.GetForegroundWindow() == root and pid.value == os.getpid()
 
 
-def keys(root, *vks):
+def keys(root, *vks, action=None):
     check(is_ours(root), "foreground-lost")
-    if 32 in vks:
-        check(focus(root) in (104, 106, 108), "checkbox-focus")
-    if 13 in vks:
-        check(focus(root) == 1, "notice-focus")
+    if 32 in vks or 13 in vks:
+        check(action is not None and focus(root) == action, "action-focus")
     # x64 INPUT is 40 bytes; its KEYBDINPUT union starts at offset 8.
     events = [(vk, False) for vk in vks] + [(vk, True) for vk in reversed(vks)]
     buf = ct.create_string_buffer(len(events) * 40)
@@ -107,25 +105,20 @@ def report(base, root, cid, case):
     spec = {"pid": os.getpid(), "root": root, "control": cid, "case": case, "seq": seq}
     tmp = base / "request.tmp"
     tmp.write_text(json.dumps(spec), encoding="ascii")
-    tmp.replace(base / "request.json")
+    tmp.replace(base / f"request-{seq}.json")
 
     def flags():
-        path = base / "reply.json"
-        if path.exists():
-            ack, mask = json.loads(path.read_bytes())
-            if ack == seq:
-                return 1 + mask
-        return 0
+        return [int(p.name.rsplit("-", 1)[1]) for p in base.glob(f"reply-{seq}-*")]
 
     until(flags, "reader-arm")
     for _ in range(3):
         time.sleep(1.1)  # Avoid NVDA's double-tap/spelling variant.
         keys(root, 45, 66 if case == "error" else 9)
         time.sleep(0.8)
-        if flags() == 8:
+        if 7 in flags():
             print(f"NVDA_CHECK {case} matched=3", flush=True)
             return
-    raise CheckFailed(f"missing-{case}-mask-{flags() - 1}")
+    raise SystemExit(f"NVDA_CHECK failed=missing-{case}-mask-{max(flags(), default=0)}")
 
 
 def journey(base):
@@ -134,7 +127,6 @@ def journey(base):
     from recandcc.ui.settings_form import Control as C
 
     check(Path(settings_window.__file__).resolve().is_relative_to(Path.cwd() / "src"), "import")
-    K.OpenJobObjectW.restype = wt.HANDLE
     job = wt.HANDLE(K.OpenJobObjectW(4, False, os.environ["RCC_READER_JOB"]))
     member = wt.BOOL()
     result = K.IsProcessInJob(wt.HANDLE(-1), job, ct.byref(member))
@@ -147,6 +139,7 @@ def journey(base):
     ini = configparser.ConfigParser()
     ini.optionxform = str
     ini.read_dict(PROFILE)
+    (base / "expected.json").write_text(json.dumps(PROFILE), encoding="ascii")
     with (profile / "nvda.ini").open("w", encoding="utf-8") as target:
         ini.write(target)
     exe = base / "$PLUGINSDIR" / "app" / "nvda.exe"
@@ -155,19 +148,24 @@ def journey(base):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    until(lambda: (base / "ready").exists(), "reader-startup", 45)
+    flags = (base / "ready", base / "setup-failed")
+    until(lambda: any(path.exists() for path in flags), "reader-startup", 45)
+    check((base / "ready").exists(), "effective-reader-config")
     cfg = Config()
     cfg.output_dir = base / "RecAndCC-reader"
     cfg.hotkey = "Ctrl+Alt+F11"
     cfg.transcription.languages = ["en"]
     cfg.live_captions = cfg.transcription.live = True
-    U.GetForegroundWindow.restype = U.GetWindow.restype = wt.HWND
+    U.GetParent.restype = U.GetForegroundWindow.restype = U.GetWindow.restype = wt.HWND
 
     def exercise(save):
         result = []
 
         def edit():
-            result.append(settings_window.run_settings(cfg, 120))
+            try:
+                result.append(settings_window.run_settings(cfg, 120))
+            except Exception:
+                result.append(False)
 
         worker = threading.Thread(target=edit, daemon=True)
         worker.start()
@@ -192,15 +190,16 @@ def journey(base):
 
         def tab_to(cid):
             for _ in range(18):
-                if focus(root) == cid:
+                before = focus(root)
+                if before == cid:
                     return
                 keys(root, 9)
-                time.sleep(0.15)
-            raise CheckFailed("tab-traversal")
+                until(lambda old=before: focus(root) != old, "tab-motion", 2)
+            raise SystemExit("NVDA_CHECK failed=tab-traversal")
 
         if not save:
             tab_to(C.KEEP)
-            keys(root, 32)
+            keys(root, 32, action=C.KEEP)
             until(lambda: checked(C.KEEP) != cfg.transcription.keep_audio, "edit-before-escape")
             start = time.monotonic()
             keys(root, 27)
@@ -220,15 +219,19 @@ def journey(base):
         cls = ct.create_unicode_buffer(32)
         U.GetClassNameW(wt.HWND(box), cls, len(cls))
         check(cls.value == "#32770" and U.GetWindow(wt.HWND(box), 4) == root, "owned-notice")
-        report(base, box, 1, "error")
-        keys(box, 13)
+        button = focus(box, handle=True)
+        U.GetClassNameW(button, cls, len(cls))
+        check(cls.value == "Button" and U.GetParent(button) == box, "notice-button")
+        button_id = U.GetDlgCtrlID(button)
+        report(base, box, button_id, "error")
+        keys(box, 13, action=button_id)
         until(lambda: not U.IsWindow(wt.HWND(box)) and focus(root) == C.FOLDER, "notice-return")
         new_folder = str(base / "RecAndCC-saved")
         U.SetDlgItemTextW(wt.HWND(root), C.FOLDER, new_folder)
         tab_to(C.EN)
         keys(root, 40)
         until(lambda: focus(root) == C.RU, "language-navigation")
-        keys(root, 32)
+        keys(root, 32, action=C.RU)
         until(lambda: checked(C.RU), "language-toggle")
         report(base, root, C.RU, "russian")
         keys(root, 18, 77)
@@ -251,15 +254,11 @@ if __name__ == "__main__":
         if len(sys.argv) == 2 and sys.argv[1] == "journey":
             status = journey(Path(os.environ["RCC_READER_QA"]))
         else:
-            check(
-                os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-                and os.environ.get("GITHUB_ACTIONS") == "true",
-                "hosted-only",
-            )
+            hosted = os.getenv("RUNNER_ENVIRONMENT") == "github-hosted"
+            check(hosted and os.getenv("GITHUB_ACTIONS") == "true", "hosted-only")
             check(U.OpenInputDesktop(0, False, 1), "interactive-input-desktop")
             status = owned_job(Path(os.environ["RUNNER_TEMP"]) / "settings-reader")
     except Exception as exc:
-        reason = exc.args[0] if isinstance(exc, CheckFailed) else type(exc).__name__
-        print(f"NVDA_CHECK failed={reason}", flush=True)
+        print(f"NVDA_CHECK failed={type(exc).__name__}", flush=True)
         status = 1
     sys.exit(status)

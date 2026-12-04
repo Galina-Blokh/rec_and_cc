@@ -18,14 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: dc56c1cffa8ace68e3ecff649d3dcc8e00785dd9
-          path: merged-product
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify reviewed inputs
         run: |
+          git worktree add --detach merged-product dc56c1cffa8ace68e3ecff649d3dcc8e00785dd9
+          if ($LASTEXITCODE) { throw 'Merged product checkout failed' }
           $pins = @{native='7efcf0c112fddd5ae21b9bea842905102321f628'; 'pyproject.toml'='29578efa2b554eb0fd070a4ba316f92d7f0910bc'; 'uv.lock'='497d2afba9ddcd80279356c898f39a32cb1a62f0'; '.python-version'='e4fba2183587225f216eeada4c78dfab6b2e65f5'}
           foreach ($tree in '.', 'merged-product') {
             $pins.src = if ($tree -eq '.') {'3c7a45768610b071b37b51c5b5eafbc6881df27d'} else {'1cd833ad6b62ecb942adedfac478a75fe2038d03'}
@@ -36,7 +34,6 @@ jobs:
           }
           "Hosted image $env:ImageOS / $env:ImageVersion" >> $env:GITHUB_STEP_SUMMARY
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: uv sync --locked --directory merged-product
       - name: Verify and unpack the official portable reader
         run: |
           $base = Join-Path $env:RUNNER_TEMP 'settings-reader'
@@ -57,4 +54,4 @@ jobs:
           Copy-Item -LiteralPath $exe -Destination (Join-Path $app 'nvda.exe')
       - name: Exercise Settings with NVDA
         working-directory: merged-product
-        run: ./.venv/Scripts/python.exe -I ../scripts/qa_settings_reader.py
+        run: uv run --locked python -I ../scripts/qa_settings_reader.py

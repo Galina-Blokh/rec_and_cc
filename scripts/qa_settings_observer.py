@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import api
+import config
 import core
 import globalPluginHandler
 import winUser
@@ -25,24 +26,28 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def __init__(self):
         super().__init__()
         self.root = Path(os.environ["RCC_READER_QA"])
-        self.spec = None
-        self.flags = self.sent = 0
+        expected = json.loads((self.root / "expected.json").read_bytes())
+        valid = all(
+            config.conf[sec][k] == value
+            for sec, opts in expected.items()
+            for k, value in opts.items()
+        )
+        if not valid or not callable(winUser.getGUIThreadInfo):
+            (self.root / "setup-failed").touch()
+            return
+        self.spec = self.path = None
+        self.flags = 0
         pre_speech.register(self.observe)
         (self.root / "ready").touch()
         self.timer = core.callLater(60, self.poll)
 
     def poll(self):
         try:
-            path = self.root / "request.json"
-            if path.exists():
-                spec = json.loads(path.read_bytes())
-                if spec != self.spec:
-                    self.spec, self.flags, self.sent = spec, 0, -1
-                if self.flags != self.sent:
-                    tmp = self.root / "reply.tmp"
-                    tmp.write_text(json.dumps([spec["seq"], self.flags]), encoding="ascii")
-                    tmp.replace(self.root / "reply.json")
-                    self.sent = self.flags
+            latest = max(self.root.glob("request-*.json"), default=None)
+            if latest and self.path != latest:
+                self.spec, self.path, self.flags = json.loads(latest.read_bytes()), latest, 0
+            if self.spec:
+                (self.root / f"reply-{self.spec['seq']}-{self.flags}").touch()
         finally:
             self.timer = core.callLater(60, self.poll)
 
