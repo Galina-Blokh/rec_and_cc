@@ -93,6 +93,7 @@ the popup returns. An external state change is reflected on the next open.
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |
 | `rcc-audiotap settings` (process) | SwiftUI window in an `NSApplication` with a regular activation policy; started by the menu on a worker thread, one JSON line on close | JSON snapshot file in, stdout line out |
+| Windows CUDA probe (process) | Run one zero-input encoder check on the cached model | daemon child, phase byte and exit status; 30 s deadline |
 | hotkey reader | Reads the helper (restart with backoff) / Windows: `GetMessage` loop for `WM_HOTKEY`; calls `Controller.hotkey_pressed()` (debounced 0.5 s → `start_manual`/`stop` commands + `notice` event) | engine commands, event queue |
 | capture reader (per source) | Reads the pipe / PortAudio callback → `on_frames` (+ frame listeners, which only enqueue) | `queue.Queue` |
 | WAV writer (per track) | Writes PCM_16 WAV, so disk I/O never stalls capture; backlog bounded (below) | owns its file |
@@ -500,10 +501,16 @@ on an M5 Max, `large-v3-turbo`:
 | 1-hour meeting, post-session pass (`live = false`) | ~15 min | **~2.5 min** |
 
 On the GPU most of the remaining live latency is waiting ~0.6 s to be sure the phrase ended,
-plus ~0.16 s of language ID. CPU-only machines (Windows, `backend = "faster-whisper"`) use
+plus ~0.16 s of language ID. Machines using CPU transcription use
 `N = max(1, min(4, cores // 4))` workers × `cores // N` threads, float32 on macOS / int8
 elsewhere; CPU numbers for other worker splits are in git history (docs/ARCHITECTURE.md
 before the GPU backend).
+
+On Windows a model-loading worker runs a bounded CUDA check before loading Whisper. A
+process-wide lock protects snapshot selection and one cached result per compute type.
+The daemon child encodes zero features sized for the local model, with no session data.
+Automatic device selection uses the CPU when this check fails or exceeds 30 seconds.
+A successful language-ID probe checks the runtime; larger models can still exceed GPU memory.
 
 ### Names from the call app (opt-in, macOS)
 

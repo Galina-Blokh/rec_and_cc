@@ -29,6 +29,7 @@ engine.py                   detection state machine (debounce, off/ask/auto, sto
 transcribe/                 VAD, language ID, parallel Whisper (gpu.py = MLX), merge, outputs,
                             queue, live.py (live captions), diarize.py (Others -> Speaker N)
 hotkey.py, permissions.py   global shortcut; TCC permissions (native.py finds the helper)
+windows_device.py           Windows CTranslate2 device selection and isolated local CUDA check
 ui/                         common.Controller + mac.py (rumps) / tray.py (pystray) + captions*
 native/macos/AudioTap/      SwiftPM: rcc-audiotap (monitor/capture/permissions/hotkey) + launcher
 ```

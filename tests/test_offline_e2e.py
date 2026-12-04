@@ -9,7 +9,7 @@ Whisper model. Blocked, and recorded as an attempt:
 - DNS: ``getaddrinfo``, ``gethostbyname``, ``gethostbyname_ex``,
 - launching programs (``subprocess.Popen``, ``os.system``), e.g. a curl; only the app's own
   audio helper (``rcc-audiotap``, permission checks) may run.
-Not covered: C extensions that open sockets themselves, and names bound before the test
+Not covered: native sockets, the spawned Windows CUDA probe, or names bound before the test
 (``from socket import getaddrinfo``). The only attempts allowed are the one-time speaker-model
 download in ``diarize._download`` and, with ``[search] semantic = true``, the one-time search
 model download in ``semantic._download``. Only the respective loader's connection to its
