@@ -93,6 +93,7 @@ the popup returns. An external state change is reflected on the next open.
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |
 | `rcc-audiotap settings` (process) | SwiftUI window in an `NSApplication` with a regular activation policy; started by the menu on a worker thread, one JSON line on close | JSON snapshot file in, stdout line out |
+| Windows Settings worker | Owns the Win32 dialog, its nested picker and validation notice. The dialog uses the system font and its own DPI context. Its top-level window has no cross-thread parent. Captions and Ask continue on the Tk owner thread. | Posted messages for raise/close; the worker returns only settings values or cancellation |
 | Windows CUDA probe (process) | Run one zero-input encoder check on the cached model | daemon child, phase byte and exit status; 30 s deadline |
 | hotkey reader | Reads the helper (restart with backoff) / Windows: `GetMessage` loop for `WM_HOTKEY`; calls `Controller.hotkey_pressed()` (debounced 0.5 s → `start_manual`/`stop` commands + `notice` event) | engine commands, event queue |
 | capture reader (per source) | Reads the pipe / PortAudio callback → `on_frames` (+ frame listeners, which only enqueue) | `queue.Queue` |
