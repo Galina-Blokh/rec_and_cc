@@ -14,6 +14,16 @@ from test_report import _report_data
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts/report"
 sys.path.insert(0, str(SCRIPTS))
 import edition  # noqa: E402
+from edition_plots import whisper_timing  # noqa: E402
+
+
+def test_checked_in_page_matches_the_dated_narrative_and_whisper_plot():
+    page = (edition.ROOT / "docs/reports/workshop.html").read_text(encoding="utf-8")
+    ledger = re.search(r'Commit ledger <a href="[^"]+/commit/([a-f0-9]{40})"', page)
+    assert ledger is not None and edition.retrospective(ledger[1]) in page
+    chart = whisper_timing()
+    assert chart in page and "16.27" not in chart and "16.3×" not in chart
+    assert 'width="451.0"' in chart and ">10</text>" in chart
 
 
 def inputs():

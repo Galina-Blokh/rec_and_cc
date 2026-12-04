@@ -224,8 +224,10 @@ Anthropic list prices (the table is in `collect.py`).
 ### Reproducing the project retrospective
 
 The retrospective compares the original product goals with delivery and Windows hardware
-evidence. The 17 November 2026 analysis and its 27 figures sit alongside six project and
-Windows plots and appendices from the 4 December GitHub snapshot. Its inputs are
+evidence. The 17 November 2026 analysis and its 27 figures sit alongside seven project and
+Windows plots. Four plots and the appendices use the 4 December GitHub snapshot.
+The Whisper chart uses fixed, separately dated public measurements in
+`scripts/report/edition_plots.py`. The edition inputs are
 the byte-pinned archive under `docs/reports/archive/`, the collector JSON and a private
 release record. From a repository checkout, capture the three matching ledger references
 and the exact collector bytes together.

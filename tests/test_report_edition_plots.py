@@ -72,10 +72,15 @@ def test_window_utc_terminal_runs_and_open_age_boundaries():
     }
     html = plots.render_gallery(data)
     dom = Gallery(html)
-    assert len(dom.figures) == 6
+    assert len(dom.figures) == 7
     assert len(set(dom.ids)) == len(dom.ids)
     assert set(dom.refs) <= set(dom.ids)
-    assert html.count("<summary ") == 6
+    assert html.count("<summary ") == 7
+    assert plots.CUDA_BENCHMARK in html and dom.figures.count("plot-whisper-time") == 1
+    assert "<td>int8_float32</td><td>8.844</td><td>1.4926</td>" in html
+    assert "<td>int8_float16</td><td>0.5435</td><td>0.0708</td>" in html
+    assert "median paired speedup was 15.91×" in html
+    assert "16:50 UTC, after the GitHub snapshot" in html
     assert "<td>2026-10-20</td><td>1</td><td>0</td>" in html
     assert "1 opens and 2 merges" in html
     assert "1 merged pull requests" in html
