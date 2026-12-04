@@ -320,6 +320,11 @@ mic. Its converter stages the first audio blocks until the recorder knows the sc
 If confirmation fails, the recorder discards those blocks and reuses the writer and
 original clock for system-wide output. The UI reports which output was available.
 
+When a media source can capture one process tree and a different call app joins,
+the recorder confirms the system-wide replacement before switching. The session
+records the effective transition as `app→all` and the UI reports it. If the replacement
+fails, the original tree continues and the UI names the call it could not include.
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
