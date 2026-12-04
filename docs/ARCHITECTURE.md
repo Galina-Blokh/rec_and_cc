@@ -83,12 +83,17 @@ across platforms.
 The app is built around one rule: **real-time audio threads never block**. Every slow step
 (resampling, disk, inference, UI) sits behind a queue on its own thread.
 
+The Windows tray poll thread delivers events and refreshes the icon and tooltip. The Win32
+message-loop thread builds a native menu on open and owns its handle and callbacks until
+the popup returns. An external state change is reflected on the next open.
+
 | Thread / process | Does | Talks via |
 |---|---|---|
 | `rcc-audiotap capture` (process) | Core Audio IO proc → copy → conversion queue → stdout; silence-filler timer | pipe (raw f32le) |
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |
 | `rcc-audiotap settings` (process) | SwiftUI window in an `NSApplication` with a regular activation policy; started by the menu on a worker thread, one JSON line on close | JSON snapshot file in, stdout line out |
+| Windows CUDA probe (process) | Run one zero-input encoder check on the cached model | daemon child, phase byte and exit status; 30 s deadline |
 | hotkey reader | Reads the helper (restart with backoff) / Windows: `GetMessage` loop for `WM_HOTKEY`; calls `Controller.hotkey_pressed()` (debounced 0.5 s → `start_manual`/`stop` commands + `notice` event) | engine commands, event queue |
 | capture reader (per source) | Reads the pipe / PortAudio callback → `on_frames` (+ frame listeners, which only enqueue) | `queue.Queue` |
 | WAV writer (per track) | Writes PCM_16 WAV, so disk I/O never stalls capture; backlog bounded (below) | owns its file |
@@ -176,6 +181,7 @@ System-audio permission status/request uses the TCC SPI (`TCCAccessPreflight` /
 starting a tap, which triggers the system prompt.
 
 ### Global shortcut without extra permissions
+
 NSEvent global monitors, CGEventTaps and pynput see every keystroke, so macOS requires
 Accessibility / Input Monitoring for them. Carbon's `RegisterEventHotKey` only delivers the
 one registered combination and needs no permission. It is still the supported API for this
@@ -187,6 +193,8 @@ precedence over the focused app's own shortcut. The helper matches the physical 
 shortcut doesn't depend on the keyboard layout (en/ru). Its stdin is a pipe from Python and
 EOF ends it, so it never outlives the app. The Windows backend uses `RegisterHotKey`
 (`MOD_NOREPEAT`) on a thread with a `GetMessage` loop.
+New Windows configs use Ctrl+Shift+R. Global registration takes precedence over the active
+application's normal keyboard binding. Existing configs retain their selected shortcut.
 
 ### Settings window: a helper subcommand, validation stays in Python
 `rcc-audiotap settings --config <snapshot.json>` shows a small SwiftUI window (mode, output
@@ -306,10 +314,32 @@ tuned on seeded syllabic speech, a brown-noise fan and 2/4/8-talker babble
 Not yet: live level meters, caption priority by sensitivity.
 
 ### Two tracks → speaker labels for free
+
 Mic → `Me`, system → `Others`. A mic track that joins mid-session (a media recording upgraded
 to a call) starts with silence up to that moment, so both tracks share one timeline. If you use speakers instead of headphones, the mic also picks
 up the other side. Echo removal drops a `Me` segment that overlaps an `Others` segment in time
 and has similar text (`difflib` ratio ≥ 0.6).
+
+For ordinary Windows dual-track recordings the recorder captures one monotonic origin
+before opening WASAPI. Both input callbacks timestamp the first nonempty block and
+account for its duration. The WAV writer and live/replayed listeners share the initial
+offset. An idle loopback holds back one input buffer before filling silence, then adds
+only the missing samples before the first real packet. Callback delivery and device
+latency can still affect initial alignment. Room pre-roll follows its own timeline.
+
+Windows loopback uses PortAudio stream timestamps to place packets after playback
+resumes. When that clock is unavailable, the worker subtracts the last reported input
+latency from delivery time, or one buffer if no latency was reported. Timing estimates
+based on delivery include the local monotonic clock's resolution. Idle polling reserves
+at least one input buffer and waits until 250 ms of silence is due before writing it.
+At stop the worker pads to the stop time if the track has emitted data or silence.
+
+On the tested endpoint the stream timestamp followed callback time minus a fixed latency.
+A callback delayed beyond the gap threshold can therefore insert silence during continuous
+playback. Further corrections use the first real packet as their reference. A late packet
+keeps its PCM even if it overlaps silence that was already delivered. The
+`recandcc.capture.system_win` logger at DEBUG records the resumed packet's target,
+placement, inserted frames, overlap and native status on the resampling worker.
 
 ### Speaker diarization: `Others` → `Speaker 1`, `Speaker 2`, …
 The system-audio track mixes everyone else on the call. Only the **final** transcript splits
@@ -470,10 +500,16 @@ on an M5 Max, `large-v3-turbo`:
 | 1-hour meeting, post-session pass (`live = false`) | ~15 min | **~2.5 min** |
 
 On the GPU most of the remaining live latency is waiting ~0.6 s to be sure the phrase ended,
-plus ~0.16 s of language ID. CPU-only machines (Windows, `backend = "faster-whisper"`) use
+plus ~0.16 s of language ID. Machines using CPU transcription use
 `N = max(1, min(4, cores // 4))` workers × `cores // N` threads, float32 on macOS / int8
 elsewhere; CPU numbers for other worker splits are in git history (docs/ARCHITECTURE.md
 before the GPU backend).
+
+On Windows a model-loading worker runs a bounded CUDA check before loading Whisper. A
+process-wide lock protects snapshot selection and one cached result per compute type.
+The daemon child encodes zero features sized for the local model, with no session data.
+Automatic device selection uses the CPU when this check fails or exceeds 30 seconds.
+A successful language-ID probe checks the runtime; larger models can still exceed GPU memory.
 
 ### Names from the call app (opt-in, macOS)
 

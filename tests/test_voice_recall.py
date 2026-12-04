@@ -53,7 +53,7 @@ def test_named_voices_are_recognized_in_later_sessions(tmp_path, monkeypatch):
     def no_network(*a, **k):
         raise AssertionError("network access during the recall eval")
 
-    monkeypatch.setattr(diarize.urllib.request, "urlopen", no_network)
+    monkeypatch.setattr(diarize, "_open", no_network)
     monkeypatch.setattr(voices, "VOICES_DIR", tmp_path / "voices")  # never the real profiles
     (tmp_path / "say").mkdir()
     enrolled, later = ev.run(tmp_path / "sessions", ev.mk.say_synth(tmp_path / "say"))

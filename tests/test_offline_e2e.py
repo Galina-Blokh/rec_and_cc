@@ -9,15 +9,15 @@ Whisper model. Blocked, and recorded as an attempt:
 - DNS: ``getaddrinfo``, ``gethostbyname``, ``gethostbyname_ex``,
 - launching programs (``subprocess.Popen``, ``os.system``), e.g. a curl; only the app's own
   audio helper (``rcc-audiotap``, permission checks) may run.
-Not covered: C extensions that open sockets themselves, and names bound before the test
+Not covered: native sockets, the spawned Windows CUDA probe, or names bound before the test
 (``from socket import getaddrinfo``). The only attempts allowed are the one-time speaker-model
 download in ``diarize._download`` and, with ``[search] semantic = true``, the one-time search
-model download in ``semantic._download``, each only its connection to its own model host; they
-must fail fast (the transcript keeps "Others", search stays full-text). With the search model on
-disk, semantic search makes no attempt. The slow tests load the real Whisper models from
-disk; with the speaker model on disk too they must make no attempt at all.
+model download in ``semantic._download``. Only the respective loader's connection to its
+configured host is allowed. Both must fail fast. The transcript keeps "Others" and search stays
+full-text. Cached search and Whisper models run offline. With the speaker model cached too,
+the slow tests require zero attempts.
 
-Stories: US-14.
+Stories: US-12, US-14.
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ class NetworkGuard:
 
     def model_downloads(self) -> list[Attempt]:
         """The speaker-model download's first step towards its own host (it fails there)."""
-        return self._downloads(MODEL_HOST, None)
+        return self._downloads(MODEL_HOST, "diarize")
 
     def semantic_downloads(self) -> list[Attempt]:
         """The search-model download's first step, from ``semantic._download`` to its host."""
@@ -256,18 +256,16 @@ def test_guard_blocks_and_names_the_caller(net):
     net.attempts.clear()  # the deliberate attempts above are not a failure
 
 
-def test_guard_allows_only_the_model_hosts_lookup_from_the_download(net):
-    def model_path():
-        def _download():
-            for host in (MODEL_HOST, "elsewhere.example"):
-                with pytest.raises(OSError):
-                    socket.getaddrinfo(host, 443)
-
-        _download()
-
-    model_path()
+def test_guard_allows_only_the_model_hosts_lookup_from_the_download(net, tmp_path, monkeypatch):
+    monkeypatch.setattr(diarize, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(diarize, "_last_failure", {})
+    assert REAL_MODEL_PATH() is None
     assert [a.host for a in net.model_downloads()] == [MODEL_HOST]
-    assert [a.host for a in net.unexpected()] == ["elsewhere.example"]
+    assert net.semantic_downloads() == []
+    # A call to the very same host outside the diarization loader stays blocked.
+    with pytest.raises(OSError):
+        socket.getaddrinfo(MODEL_HOST, 443)
+    assert [a.host for a in net.unexpected()] == [MODEL_HOST]
     net.attempts.clear()
 
 
@@ -443,6 +441,25 @@ def test_semantic_model_cached_makes_no_network_attempt(
 
 
 # --------------------------------------------------------------------------- real models
+@pytest.mark.slow
+@pytest.mark.skipif(os.getenv("RECANDCC_TEST_MODEL_DOWNLOAD") != "1", reason="opt-in cold download")
+def test_verified_speaker_cold_and_warm(tmp_path, monkeypatch, request):
+    import hashlib
+
+    monkeypatch.setattr(diarize, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(diarize, "_shared_extractor", None)
+    monkeypatch.setattr(diarize, "_last_failure", {})
+    path = REAL_MODEL_PATH()
+    assert path is not None
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == diarize.EMBEDDING_MODEL.sha256
+    assert diarize.shared_extractor() is not None
+    diarize.reset_shared_extractor()
+    guard = request.getfixturevalue("net")
+    assert REAL_MODEL_PATH() == path
+    assert diarize.shared_extractor(download=True) is not None
+    assert guard.attempts == []
+
+
 def _cached(repo: str, revision: str | None, faster_whisper: bool) -> bool:
     """On disk as the loaders look it up (faster-whisper fetches only its model files)."""
     try:

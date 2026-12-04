@@ -397,10 +397,42 @@ def test_overlap_marks_only_segments_with_enough_overlapped_speech():
 # --------------------------------------------------------------------------- model files
 def test_segmentation_model_is_pinned_like_the_speaker_model():
     for m in (diarize.EMBEDDING_MODEL, diarize.SEGMENTATION_MODEL):
-        assert m.url.startswith("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
         assert len(m.sha256) == 64 and int(m.sha256, 16) and m.size > 1_000_000
+    model = diarize.EMBEDDING_MODEL
+    assert model.url == (
+        "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/"
+        "0743f301363dec56491a490f6d6cbc9d67f9a3bf/" + model.name
+    )
+    assert (model.sha256, model.size) == (
+        "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2",
+        28_281_164,
+    )
+    assert diarize.SEGMENTATION_MODEL.url.startswith("https://github.com/k2-fsa/sherpa-onnx/")
     assert diarize.SEGMENTATION_MODEL.member.endswith("/model.onnx")
     assert diarize.SEGMENTATION_MODEL.name != diarize.EMBEDDING_MODEL.name  # same folder
+
+
+def test_model_redirect_requires_https():
+    import urllib.error
+    import urllib.request
+
+    handler = diarize._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://example.invalid/model")
+    with pytest.raises(urllib.error.URLError, match="non-https"):
+        handler.redirect_request(req, None, 302, "Found", {}, "http://cdn.invalid/model")
+    result = handler.redirect_request(req, None, 302, "Found", {}, "https://cdn.invalid/model")
+    assert result.full_url == "https://cdn.invalid/model"
+
+
+def test_oversized_embedding_download_is_removed(model_dir, monkeypatch):
+    data = b"pinned-model"
+    body = data + b"x"
+    _urlopen(monkeypatch, body)
+    model = ModelFile(
+        "m.onnx", "https://example.invalid/m.onnx", hashlib.sha256(body).hexdigest(), len(data)
+    )
+    assert real_model_path(model) is None
+    assert list(model_dir.iterdir()) == []
 
 
 def _archive(files: dict[str, bytes]) -> bytes:
@@ -451,7 +483,7 @@ def _urlopen(monkeypatch, data: bytes | None):
             raise OSError("network is unreachable")
         return io.BytesIO(data)
 
-    monkeypatch.setattr(diarize.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(diarize, "_open", urlopen)
     return calls
 
 

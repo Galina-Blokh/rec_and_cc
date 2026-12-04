@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from recandcc.capture import system_win
+from recandcc.capture import mic, system_win
 from recandcc.capture.system_win import WinLoopbackSource
 from recandcc.models import SAMPLE_RATE
 
@@ -173,6 +173,318 @@ def test_silence_gaps_are_zero_filled(pa, monkeypatch):
     finally:
         src.stop()
     assert out.size == SAMPLE_RATE and out.dtype == np.float32 and not out.any()
+
+
+def test_loopback_does_not_write_silence_while_device_is_opening(pa, monkeypatch):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    polls = threading.Condition()
+    observed = []
+    queue_type = system_win.queue.Queue
+
+    class ObservedQueue(queue_type):
+        def get(self, *args, **kwargs):
+            with polls:
+                observed.append(None)
+                polls.notify_all()
+            return super().get(*args, **kwargs)
+
+    monkeypatch.setattr(system_win.queue, "Queue", ObservedQueue)
+    original_open = FakePyAudio.open
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+
+    def delayed_open(handle, **kwargs):
+        clock.now += 2.0
+        with polls:
+            assert polls.wait_for(lambda: len(observed) >= 3, 5)
+        assert sink.total == 0
+        return original_open(handle, **kwargs)
+
+    monkeypatch.setattr(FakePyAudio, "open", delayed_open)
+    src.start(sink)
+    src.stop()
+
+
+def test_loopback_first_data_padding_is_counted_once(pa, monkeypatch):
+    clock = StepClock()
+    delivering = threading.Event()
+
+    def monotonic():
+        return 100.55 if delivering.is_set() and threading.current_thread() is caller else clock()
+
+    caller = threading.current_thread()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=monotonic))
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+    src.start(sink)
+    try:
+        frames = np.ones((4800, 2), dtype=np.float32)
+        delivering.set()
+        push(pa.stream, frames)
+        delivering.clear()
+        sink.wait_samples(1600)
+        assert src.timeline_start == pytest.approx(100.45)
+        clock.advance_and_wait(1.0)
+        # The worker reserves one block until stop or a resumed packet confirms silence.
+        out = sink.wait_samples(7200)
+        assert len(out) == 7200 and not out[1600:].any()
+    finally:
+        src.stop()
+    assert sink.total == 8800
+
+
+@pytest.mark.parametrize(
+    ("frames", "arrival", "position", "overlap"),
+    [(4800, 100.75, 10400, 0), (9600, 100.55, 6400, 800)],
+)
+def test_first_data_after_startup_silence_keeps_all_pcm(
+    pa, monkeypatch, frames, arrival, position, overlap
+):
+    clock = StepClock()
+    caller = threading.current_thread()
+
+    def monotonic():
+        return arrival if threading.current_thread() is caller else clock()
+
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=monotonic))
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+    src.start(sink)
+    try:
+        clock.advance_and_wait(0.50)
+        sink.wait_samples(6400)  # reserve one input buffer for an in-flight first packet
+        push(pa.stream, np.ones((frames, 2), dtype=np.float32))
+        out = sink.wait_samples(position + frames // 3)
+        assert src.timeline_start == 100.0
+        assert src._startup_overlap == overlap
+        assert not out[:position].any() and out[position:].max() > 0.5
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize("valid_adc", [True, False])
+@pytest.mark.parametrize("worker_stalled", [True, False])
+def test_resumed_packet_uses_native_time_even_after_worker_stall(
+    pa, monkeypatch, valid_adc, worker_stalled
+):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    sink, entered, release = Sink(), threading.Event(), threading.Event()
+
+    def capture(block):
+        sink(block)
+        if not entered.is_set():
+            entered.set()
+            if worker_stalled:
+                assert release.wait(5)
+
+    src = WinLoopbackSource()
+    src.timeline_origin = 100.0
+    src.start(capture)
+
+    def send_at(arrival, value):
+        with clock.cond:
+            clock.now = arrival
+        timing = (
+            {"input_buffer_adc_time": arrival - 0.08, "current_time": arrival} if valid_adc else {}
+        )
+        signal = np.full(1600, value, dtype=np.float32)
+        pa.stream.kw["stream_callback"](signal.tobytes(), len(signal), timing, 0)
+
+    try:
+        send_at(100.10, 0.25)
+        assert entered.wait(5)
+        if not worker_stalled:
+            clock.advance_and_wait(1.80)
+        send_at(102.381, 0.75)
+        release.set()
+        audio = sink.wait_samples(38096)
+        assert np.flatnonzero(audio > 0.5)[0] == 36496  # 2.281 s after the first native packet
+        assert not audio[1600:36496].any()
+    finally:
+        release.set()
+        src.stop()
+
+
+def test_replay_measured_windows_packet_resumption(pa, monkeypatch):
+    """Replay the packet positions on the default Windows device, using synthetic PCM."""
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.timeline_origin = 100.0
+    src.start(sink)
+    first = 101.922  # first sample = first callback minus 100 ms, WAV index 29152
+
+    def deliver(when, value):
+        with clock.cond:
+            clock.now = when
+        signal = np.full(1600, value, dtype=np.float32)
+        times = {"input_buffer_adc_time": when - 0.08, "current_time": when}
+        pa.stream.kw["stream_callback"](signal.tobytes(), len(signal), times, 0)
+
+    try:
+        for i in range(20):
+            deliver(first + 0.1 * i, 0.25)
+            sink.wait_samples(1600 * (i + 1))
+        # The old timeout filled up to WAV index 92495 at the last poll before resume.
+        last_poll = 100.0 + 92495.25 / SAMPLE_RATE
+        clock.advance_and_wait(last_poll - clock.now)
+        deliver(first + 4.1783502, 0.75)
+        with sink.cond:
+            assert sink.cond.wait_for(lambda: sink.frames[-1][-1] == 0.75, 5)
+            audio = np.concatenate(sink.frames)
+        assert src.timeline_start is not None
+        prefix = round((src.timeline_start - 100.0) * SAMPLE_RATE)
+        assert prefix + np.flatnonzero(audio > 0.5)[0] == 96006
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize("gap", [0.025, 0.1, 0.2])
+def test_short_timestamped_gaps_do_not_need_timeout_silence(pa, monkeypatch, gap):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.start(sink)
+    try:
+        for i, when in enumerate((100.1, 100.2 + gap)):
+            with clock.cond:
+                clock.now = when
+            signal = np.full(1600, 0.25 + i / 2, dtype=np.float32)
+            times = {"input_buffer_adc_time": when - 0.08, "current_time": when}
+            pa.stream.kw["stream_callback"](signal.tobytes(), len(signal), times, 0)
+            sink.wait_samples((i + 1) * 1600)
+        target = 1600 + round(gap * SAMPLE_RATE)
+        audio = sink.wait_samples(target + 1600)
+        assert np.flatnonzero(audio > 0.5)[0] == target
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize("jitter_on_native_clock", [True, False])
+def test_contiguous_timestamped_audio_stays_contiguous_when_arrivals_vary(
+    pa, monkeypatch, jitter_on_native_clock
+):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.start(sink)
+    try:
+        for i in range(3):
+            on_time = 100.1 + i / 10
+            stamp = on_time + (0.019 if jitter_on_native_clock and i == 1 else 0)
+            arrival = stamp if jitter_on_native_clock else (100.10, 100.35, 100.36)[i]
+            with clock.cond:
+                clock.now = arrival
+            times = {"input_buffer_adc_time": stamp - 0.08, "current_time": stamp}
+            data = np.ones(1600, dtype=np.float32)
+            pa.stream.kw["stream_callback"](data.tobytes(), len(data), times, 0)
+            sink.wait_samples(1600 * (i + 1))
+        assert sink.total == 4800 and np.concatenate(sink.frames).min() == 1.0
+    finally:
+        src.stop()
+
+
+def test_missing_adc_callback_jitter_does_not_insert_silence(pa, monkeypatch):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.start(sink)
+    try:
+        # A late callback followed by a burst; all buffers contain contiguous audio.
+        for i, t in enumerate([100.10, 100.25, 100.30]):
+            with clock.cond:
+                clock.now = t
+            push(pa.stream, np.ones(1600, dtype=np.float32))
+            sink.wait_samples((i + 1) * 1600)
+    finally:
+        src.stop()
+    assert sink.total == 4800 and np.concatenate(sink.frames).min() == 1.0
+
+
+def test_unavailable_timestamps_reuse_the_last_reported_latency():
+    clock = system_win._PacketClock()
+    for i in range(4):
+        now = 100 + i * 0.1
+        adc, current = (now - 0.3, now) if i % 2 == 0 else (None, None)
+        start, trusted = clock.start(now, 0.1, adc, current)
+        assert start == pytest.approx(now - 0.3)
+        assert trusted == (i % 2 == 0)
+
+
+def test_jointly_late_stream_timestamps_insert_the_same_delay_only_once(pa, monkeypatch, caplog):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.start(sink)
+    caplog.set_level("DEBUG", logger="recandcc.capture.system_win")
+    try:
+        for i, when in enumerate((100.1, 100.25, 100.30, 100.45, 100.50)):
+            with clock.cond:
+                clock.now = when
+            times = {"input_buffer_adc_time": when - 0.08, "current_time": when}
+            data = np.ones(1600, dtype=np.float32)
+            pa.stream.kw["stream_callback"](data.tobytes(), len(data), times, 0)
+            sink.wait_samples((i + 1) * 1600 + (800 if i else 0))
+        assert np.sum(np.concatenate(sink.frames) == 0) == 800
+        assert "inserted=800 overlap=0 status=0" in caplog.text
+        assert "inserted=0 overlap=0 status=0" in caplog.text
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize("timestamps", [(False, False), (True, False), (False, True)])
+def test_fallback_recovers_a_300ms_gap_with_mixed_timestamps(pa, monkeypatch, timestamps):
+    clock = StepClock()
+    monkeypatch.setattr(system_win, "time", types.SimpleNamespace(monotonic=clock))
+    pa.loopbacks[-1] = dict(LOOPBACK, maxInputChannels=1, defaultSampleRate=16000)
+    src, sink = WinLoopbackSource(), Sink()
+    src.start(sink)
+    try:
+        for i, when in enumerate((100.10, 100.50)):
+            with clock.cond:
+                clock.now = when
+            data = np.full(1600, 0.25 + i / 2, dtype=np.float32)
+            times = {"input_buffer_adc_time": when - 0.08, "current_time": when}
+            pa.stream.kw["stream_callback"](
+                data.tobytes(), len(data), times if timestamps[i] else {}, 0
+            )
+            with sink.cond:
+                assert sink.cond.wait_for(
+                    lambda value=data[-1]: sink.frames and sink.frames[-1][-1] == value, 5
+                )
+        audio = np.concatenate(sink.frames)
+        # The two clock estimates differ by the 20 ms between ADC age and block length.
+        assert abs(np.flatnonzero(audio > 0.5)[0] - 6400) <= 320
+    finally:
+        src.stop()
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch, platform):
+    sd = MagicMock()
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform=platform))
+    clock = iter([12.1])  # reading the clock again would exhaust it
+    monkeypatch.setattr(mic, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    src = mic.MicSource()
+    src.timeline_origin = 10.0
+    src.start(lambda _frames: None)
+    try:
+        callback = sd.InputStream.call_args.kwargs["callback"]
+        frames = np.zeros((SAMPLE_RATE // 10, 1), dtype=np.float32)
+        callback(frames, len(frames), None, None)
+        callback(frames, len(frames), None, None)
+        assert src.timeline_start == (pytest.approx(12.0) if platform == "win32" else None)
+    finally:
+        src.stop()
 
 
 # ------------------------------------------------------------------ lifecycle

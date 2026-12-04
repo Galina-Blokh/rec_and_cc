@@ -1,13 +1,13 @@
-"""Windows tray UI (pystray). UNTESTED (written without access to Windows).
+"""Windows tray UI (pystray). Native popup tracking and mode selection verified on Windows 11.
 
 pystray runs its own message loop in ``icon.run()``; a poll thread drains
-``Controller.events`` every 0.5 s and updates the icon image/tooltip and menu
-(``icon.update_menu()``), which pystray's win32 backend supports from other threads.
+``Controller.events`` every 0.5 s and updates the icon image and tooltip. The GUI thread owns the
+native popup and rebuilds it on open, keeping its handle valid throughout Win32 menu tracking.
 Record prompts: a tray notification plus a small always-on-top tkinter window with
 Keep / Always / Discard buttons (on the captions Tk thread, auto-closes after
 ``ask_timeout_s``). Dismissing the dialog leaves the configured timeout action in effect.
 Live captions: ``TkCaptions``, a topmost tkinter window on its own Tk thread, fed through a
-queue from the ``live_start`` / ``live`` / ``live_end`` events. See #5 for hardware results.
+queue from the ``live_start``, ``live`` and ``live_end`` events. See #5 for hardware coverage.
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
 Transcript search: ``TkSearch``, a small window on its own Tk thread (query entry, results
 list); the search runs on a Controller worker and its hits arrive as a ``search`` event,
@@ -69,6 +69,7 @@ from .common import (
     transcript_label,
 )
 from .present import (
+    ANY_LANGUAGE,
     FORGET_VOICES_TEXT,
     SEARCHING,
     SIGN_IN_TEXT,
@@ -631,6 +632,46 @@ def tk_dialog(
 NAMING_STALE_S = 2 * DIALOG_TIMEOUT_S + 60
 
 
+def _popup_icon(base, win32, build_menu, *args, **kwargs):
+    """pystray 0.19.5 registers _on_notify on its Win32 message-loop thread."""
+    if not all(hasattr(base, name) for name in ("_on_notify", "_create_menu", "update_menu")):
+        log.warning("Unsupported pystray menu backend; only Quit is available")
+        return base(*args, **kwargs)
+
+    class PopupIcon(base):
+        _tracking = False
+
+        def update_menu(self):
+            if not self._tracking:
+                super().update_menu()
+
+        def _on_notify(self, wparam, lparam):
+            if lparam != win32.WM_RBUTTONUP:
+                return super()._on_notify(wparam, lparam)
+            if self._tracking:
+                return
+            self._tracking = True
+            try:
+                try:
+                    menu = build_menu()
+                    callbacks = []
+                    handle = self._create_menu(menu, callbacks)
+                    if not handle:
+                        raise RuntimeError("Could not create menu")
+                    old = self._menu_handle
+                    self._menu, self._menu_handle = menu, (handle, callbacks)
+                    if old:
+                        win32.DestroyMenu(old[0])
+                except Exception as exc:
+                    # Keep the previous working handle and descriptor list together.
+                    log.warning("Could not refresh Windows tray menu: %s", type(exc).__name__)
+                return super()._on_notify(wparam, lparam)
+            finally:
+                self._tracking = False
+
+    return PopupIcon(*args, **kwargs)
+
+
 class TrayApp:
     _dialog = staticmethod(tk_dialog)  # tests replace it
 
@@ -649,20 +690,34 @@ class TrayApp:
         self._naming_lock = threading.Lock()
         self._forget_open = False  # the forget confirmation is up
         self._summary_open = False  # the "Summarize a meeting…" list is up
-        self.icon = pystray.Icon(
-            "RecAndCC", make_icon(COLORS["ask"], False, False), "RecAndCC", menu=self._menu()
+        from pystray._util import win32  # pyright: ignore[reportMissingImports] - Windows backend
+
+        self._login_enabled = autostart.is_enabled()
+        self.icon = _popup_icon(
+            pystray.Icon,
+            win32,
+            self._menu,
+            "RecAndCC",
+            make_icon(COLORS["ask"], False, False),
+            "RecAndCC",
+            menu=pystray.Menu(pystray.MenuItem("Quit", self._quit)),
         )
 
     # ------------------------------------------------------------------ menu
     def _menu(self) -> pystray.Menu:
-        st = lambda: self.ctrl.engine.state  # noqa: E731
+        st = self.ctrl.engine.state
+        captions, room, login = (
+            self.cfg.live_captions,
+            self.cfg.detection.room_listening,
+            self._login_enabled,
+        )
         Item = pystray.MenuItem
 
         def mode_item(label, mode):
             return Item(
                 label,
                 lambda: self.ctrl.set_mode(mode),
-                checked=lambda _i: st().mode == mode,
+                checked=lambda _i: st.mode == mode,
                 radio=True,
             )
 
@@ -686,7 +741,13 @@ class TrayApp:
             ]
 
         def language_item(code: str | None, title: str, on: bool):
-            action = None if code is None else lambda: self.ctrl.toggle_language(code)
+            def toggle():
+                current = self.cfg.transcription.languages
+                checked = not current if code == ANY_LANGUAGE else code in current
+                if code is not None and checked == on:
+                    self.ctrl.toggle_language(code)
+
+            action = toggle if code is not None else None
             return Item(title, action, checked=lambda _i: on, enabled=code is not None)
 
         def languages():
@@ -697,7 +758,7 @@ class TrayApp:
             action = None if days is None else lambda: self._set_retention(days)
             return Item(title, action, checked=lambda _i: on, radio=True, enabled=days is not None)
 
-        def retention():  # rebuilt on each update_menu(): the check follows the setting
+        def retention():
             rows = retention_menu(self.cfg.transcription.audio_retention_days)
             return [retention_item(*row) for row in rows]
 
@@ -708,7 +769,7 @@ class TrayApp:
         def sign_in_item(provider: str):
             return Item(SIGN_IN_TITLES[provider], lambda: self._sign_in(provider))
 
-        def summaries():  # rebuilt on each update_menu(): the check follows the setting
+        def summaries():
             rows = summary_provider_rows(self.cfg.summary.provider)
             items = [summary_item(*row) for row in rows]
             items.append(pystray.Menu.SEPARATOR)
@@ -736,12 +797,12 @@ class TrayApp:
             return items
 
         return pystray.Menu(
-            Item(lambda _i: self.ctrl.status_line(), None, enabled=False),
+            Item(lambda _i: self.ctrl.status_line(st), None, enabled=False),
             pystray.Menu.SEPARATOR,
             Item(
                 "Record now",
-                lambda: self._answer(st().prompt_id, "record"),
-                visible=lambda _i: st().status == PROMPTING,  # pyright: ignore[reportArgumentType] - pystray evaluates callables
+                lambda: self._answer(st.prompt_id, "record") if st.prompt_id is not None else None,
+                visible=lambda _i: st.status == PROMPTING,  # pyright: ignore[reportArgumentType] - pystray evaluates callables
             ),
             Item(
                 "Mode",
@@ -753,20 +814,20 @@ class TrayApp:
             ),
             Item(
                 lambda _i: record_item_title(
-                    st().status == RECORDING, self.ctrl.hotkey_label, sep="\t"
+                    st.status == RECORDING, self.ctrl.hotkey_label, sep="\t"
                 ),
-                lambda: self.ctrl.toggle_recording(),
+                lambda: self.ctrl.engine.record_from_menu(st),
             ),
             pystray.Menu.SEPARATOR,
             Item(
                 "Show live captions",
-                self._toggle_captions,
-                checked=lambda _i: bool(self.cfg.live_captions),
+                lambda: self._toggle_captions() if self.cfg.live_captions == captions else None,
+                checked=lambda _i: bool(captions),
             ),
             Item(
                 ROOM_ITEM,
-                lambda: self.ctrl.set_room_listening(not self.cfg.detection.room_listening),
-                checked=lambda _i: bool(self.cfg.detection.room_listening),
+                lambda: self.ctrl.set_room_listening(not room),
+                checked=lambda _i: bool(room),
             ),
             Item(
                 SENSITIVITY_ITEM,
@@ -793,7 +854,7 @@ class TrayApp:
             Item("Languages", pystray.Menu(languages)),
             Item("Delete audio after", pystray.Menu(retention)),
             Item("Summaries with", pystray.Menu(summaries)),
-            Item("Launch at login", self._toggle_login, checked=lambda _i: autostart.is_enabled()),
+            Item("Launch at login", lambda: self._toggle_login(login), checked=lambda _i: login),
             Item("Edit settings", lambda: open_path(CONFIG_PATH, True)),
             Item("Reveal logs", lambda: reveal_logs()),
             pystray.Menu.SEPARATOR,
@@ -806,7 +867,6 @@ class TrayApp:
 
     def _set_retention(self, days: int) -> None:
         self.ctrl.set_retention(days)
-        self.icon.update_menu()  # Win32 caches the native menu: move the radio check now
 
     def _choose_summary(self, provider: str) -> None:
         self.ctrl.set_summary_provider(provider, self._ask_key)
@@ -847,13 +907,17 @@ class TrayApp:
         self._live_dir = self.ctrl.engine.state.session_dir or self._live_dir
         self.captions.post("show", title, bool(self.cfg.live_captions))
 
-    def _toggle_login(self) -> None:
+    def _toggle_login(self, shown: bool) -> None:
         try:
-            if autostart.is_enabled():
+            if autostart.is_enabled() != shown:
+                return
+            if shown:
                 autostart.disable()
+                self._login_enabled = False
                 self.ctrl.menu_set("autostart", False)
             else:
                 autostart.enable()
+                self._login_enabled = True
                 self.ctrl.menu_set("autostart", True)
         except Exception:
             log.exception("autostart toggle failed")
@@ -1042,8 +1106,6 @@ class TrayApp:
             elif ev[0] == "summary_ready":
                 self._notify("Summary ready", ev[2])
                 threading.Thread(target=open_path, args=(ev[1],), daemon=True).start()
-            elif ev[0] in ("retention_changed", "summaries_changed"):
-                self.icon.update_menu()
             elif ev[0] == "summary_needs_key":
                 self.ctrl.on_summary_needs_key(ev[1], ev[2], self._ask_key)
             elif ev[0] == "transcribed":
@@ -1073,7 +1135,7 @@ class TrayApp:
             self._last_look = look
             self.icon.icon = make_icon(color, pending, warn)
         self.icon.title = f"RecAndCC — {self.ctrl.title(st)}"[:127]
-        self.icon.update_menu()
+        self._login_enabled = autostart.is_enabled()
 
     # ------------------------------------------------------------------ prompts
     def _answer(self, prompt_id, choice: str) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import os
 import signal
@@ -434,19 +435,48 @@ def cmd_export(args) -> int:
     return 0
 
 
+def _redirected_config_buffer():
+    if sys.platform != "win32" or (buffer := getattr(sys.stdout, "buffer", None)) is None:
+        return None
+    if not sys.stdout.isatty():
+        return buffer
+    # NUL also reports a TTY. Legacy console streams and NUL both use a plain FileIO.
+    raw = getattr(buffer, "raw", buffer)
+    if isinstance(raw, io.FileIO):
+        import ctypes
+        import msvcrt
+
+        mode = ctypes.c_uint32()
+        handle = ctypes.c_void_p(msvcrt.get_osfhandle(raw.fileno()))
+        if not ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return buffer
+    return None
+
+
 def cmd_config(args) -> int:
     from .cloudsync import cloud_sync_provider, network_volume, network_warning_text, warning_text
 
     cfg = load_config()  # creates the default file on first run
-    print(f"# {CONFIG_PATH}\n")
-    print(CONFIG_PATH.read_text(encoding="utf-8"))
-    print(f"# logs: {LOG_FILE}")
+    buffer = _redirected_config_buffer()
+    if buffer is not None:
+        sys.stdout.flush()
+
+    def emit(text: str) -> None:
+        if buffer is None:
+            print(text)
+        else:
+            buffer.write((text + "\n").replace("\n", "\r\n").encode("utf-8"))
+            buffer.flush()
+
+    emit(f"# {CONFIG_PATH}\n")
+    emit(CONFIG_PATH.read_text(encoding="utf-8"))
+    emit(f"# logs: {LOG_FILE}")
     provider = cloud_sync_provider(cfg.output_dir)
     if provider:
-        print(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
+        emit(f"# WARNING: {warning_text(cfg.output_dir, provider)}")
     kind = network_volume(cfg.output_dir)
     if isinstance(kind, str):
-        print(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
+        emit(f"# WARNING: {network_warning_text(cfg.output_dir, kind)}")
     return 0
 
 

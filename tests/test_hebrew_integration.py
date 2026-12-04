@@ -156,7 +156,7 @@ def offline():
     def no_network(*a, **k):
         raise AssertionError("network access in an offline test")
 
-    mp.setattr(diarize.urllib.request, "urlopen", no_network)
+    mp.setattr(diarize, "_open", no_network)
     yield
     mp.undo()
 

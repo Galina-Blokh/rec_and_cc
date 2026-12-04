@@ -1,5 +1,7 @@
 # RecAndCC: Record & Closed-Captions, locally
 
+**[RecAndCC Workshop Report](docs/reports/workshop.html)** · Download the HTML file to open the interactive report offline.
+
 A small always-on menu-bar app that notices when your computer is playing or capturing voice
 (Zoom/Teams/Meet calls, YouTube, podcasts, any video), records **audio only**, and turns it
 into a **text transcript with speaker labels**. Everything runs on your machine: no cloud, no
@@ -125,7 +127,7 @@ These menu items are available on macOS and Windows unless marked *macOS only*. 
 - **Record now** (Windows tray, only while an Ask prompt is pending): answers it with "record".
 - **Mode → Off / Ask / Auto**
 - **Start recording / Stop recording  ⌃⌥R**: manual control. A manual recording only stops
-  when you stop it. The global shortcut **⌃⌥R** (Control+Option+R; Ctrl+Alt+R on Windows) does the same from
+  when you stop it. The global shortcut **⌃⌥R** (Control+Option+R; Ctrl+Shift+R on new Windows installations) does the same from
   any app without opening the menu: it stops whatever is recording, otherwise it starts a
   manual recording, and a small toast confirms it. Change or disable it with `hotkey` in the
   settings.
@@ -222,15 +224,26 @@ faster captions see the `workers` / `model` trade-offs in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The very first recording after the app starts
 shows captions only once the model has loaded (a few seconds).
 
-### In-person meetings: press ⌃⌥R
+### In-person meetings with the global shortcut
 
 A meeting in a room doesn't make any app play or capture audio, so nothing triggers a
-recording unless **Listen for conversations in the room** is on. Otherwise press **⌃⌥R** (Control+Option+R) when it starts and again when it ends. It works in every app, needs
+recording unless **Listen for conversations in the room** is on.
+
+**macOS.** Press **⌃⌥R** (Control+Option+R) when it starts and again when it ends.
+The shortcut works in every app, needs
 no extra permission (no Accessibility / Input Monitoring), and uses the physical R key, so it
 works with a Russian keyboard layout too. While RecAndCC runs, the shortcut belongs to it, so
 the default avoids ⌘⇧R (hard reload in Chrome, Reader in Safari). If another app already
 registered the shortcut, RecAndCC tells you once; pick another one, e.g.
 `hotkey = "<cmd>+<shift>+r"`.
+
+**Windows.** New installations use **Ctrl+Shift+R**. It starts a microphone and system-audio
+recording or stops the current recording, including an automatically detected call. While
+RecAndCC owns this shortcut, it takes precedence over application shortcuts such as browser
+hard reload and Outlook Reply All. Apps that intercept keyboard input, such as remote desktop
+clients, can handle it first. Set `hotkey = "<ctrl>+<alt>+r"` or `hotkey = ""` to keep
+Ctrl+Shift+R available to other apps. Existing config files keep their saved value.
+Global registration and recording start/stop were verified on Windows 11 in [#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
 
 ### When does it record?
 
@@ -368,7 +381,7 @@ repo):
 | `recandcc search "<words>" [--limit N]` | Search all transcripts; prints each match's date, time in the recording, speaker, the text and the transcript path |
 | `recandcc devices` | List audio devices |
 | `recandcc autostart on\|off\|status` | Launch at login |
-| `recandcc config` | Show the config path and contents |
+| `recandcc config` | Show the config path and contents. On Windows, redirected output uses UTF-8 with CRLF line endings |
 | `recandcc speakers <session_dir>` | List a transcript's speakers with their first lines. A speaker who introduces themself in their first 2 minutes ("I'm Anna", "Меня зовут Анна", "קוראים לי דנה") gets a hint, `suggested: Anna (said: …)`. Only a hint: nothing is renamed or saved until you run `name-speaker` |
 | `recandcc name-speaker <session_dir> "Speaker 2" "Anna"` | Name a speaker: rewrites that transcript and saves Anna's voice profile, so later sessions say `Anna` (needs `speaker_names = true`) |
 | `recandcc voices list\|delete <name>\|delete --all` | List or delete saved voice profiles |
@@ -458,8 +471,8 @@ else. The only other network access is the one-time
 model download: Whisper (and, with summaries on, the summary model) from Hugging Face, pinned to exact repo commits
 ([`revisions.py`](src/recandcc/transcribe/revisions.py), and the Windows and Linux CPU summary model
 in [`summary_cpu.py`](src/recandcc/transcribe/summary_cpu.py); unpinned custom repos are refused
-unless you opt in), and the 28 MB speaker model from the
-sherpa-onnx GitHub releases, verified by its SHA-256. After that the app works fully offline:
+unless you opt in), and the 28 MB speaker model from a pinned Hugging Face revision. The optional overlap
+model comes from sherpa-onnx GitHub releases. Both downloads are SHA-256 verified. After that the app works fully offline:
 models load from disk without contacting anything (tested with all network access blocked).
 
 | What | macOS | Windows |
@@ -568,11 +581,12 @@ microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a sh
 final capture source, the system tone led the microphone by 80 and 100 ms (20 ms bins).
 Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
-[The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep.
-For checkouts without [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a held menu can lose clicks.
-On the test laptop, automatic Whisper selection failed on the first inference. Use `transcription.device = "cpu"`
-until your checkout includes [the device fix](https://github.com/Galina-Blokh/rec_and_cc/pull/219).
-The default at tested revision `3d8734a5012d` is Ctrl+Alt+R. [PR #221](https://github.com/Galina-Blokh/rec_and_cc/pull/221) changes the Windows default to Ctrl+Shift+R.
+The Windows CPU install works without NVIDIA's optional runtime. With automatic device
+selection, an incomplete CUDA 12/cuDNN 9 installation falls back to CPU transcription.
+
+On the tested laptop, automatic Whisper selection failed on its first inference before [the device fix](https://github.com/Galina-Blokh/rec_and_cc/pull/219).
+[The Ask fix](https://github.com/Galina-Blokh/rec_and_cc/pull/217) keeps the tray alive after Keep. With [the menu fix](https://github.com/Galina-Blokh/rec_and_cc/pull/220), a menu held open across an external mode change accepted a selection, saved the chosen mode and responded to Quit.
+Ctrl+Shift+R is the default Windows recording shortcut. The default at tested revision `3d8734a5012d` was Ctrl+Alt+R. [Shortcut change](https://github.com/Galina-Blokh/rec_and_cc/pull/221).
 See the [dated hardware results](docs/EVALUATION.md#windows-11-hardware) for the tests and speaker-model download repair.
 
 ```powershell

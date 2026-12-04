@@ -96,8 +96,10 @@ while I decide.*
 ### US-05 Manual recording and global shortcut
 *As the owner, I want to record in-person meetings, where no app does audio.*
 
-- **When** I press ⌃⌥R (Ctrl+Alt+R on Windows) or use the menu, **then** a manual session
+- **When** I press ⌃⌥R on macOS or Ctrl+Shift+R in a new Windows config or use the menu, **then** a manual session
   starts, or the current session stops; a toast confirms it.
+- **Given** an open Windows tray menu, **when** the recording it showed ends or changes,
+  **then** its stale Start or Stop click is ignored.
 - **Given** a manual session, **then** it is never stopped automatically.
 - **Given** I stop a manual session, **then** nothing that is still playing or talking starts a
   new recording until it has been quiet for a while (an app until its audio stops, the room for
@@ -215,8 +217,15 @@ while I decide.*
   at most, and the app keeps running.
 
 ### US-18 Runs on Windows
+- **Then** redirecting `recandcc config` to a file or pipe preserves Unicode text in UTF-8 with CRLF.
 - **Then** WASAPI loopback capture, pycaw detection, a tray icon and registry autostart
   implement the same interfaces; CI runs the fast suite on Windows.
+- **Verified on Windows 11:** a native tray popup remained usable across a mode change.
+  Selecting Auto persisted the setting, and Quit released the app's run lock.
+- **Verified on Windows 11 (#5):** the default global shortcut starts and stops a manual recording.
+- **Then** CPU live transcription emits Windows SAPI fixture caption callbacks before Stop and writes
+  final speaker-labelled outputs. The English case passed on Windows 11; the English/Russian
+  case requires a Russian desktop voice.
 - **Hardware status:** see [Windows 11 results](../EVALUATION.md#windows-11-hardware) for the
   tested source revisions, supported evidence and pending checks in #5.
 

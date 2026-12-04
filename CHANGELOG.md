@@ -34,8 +34,23 @@ All notable changes to RecAndCC are documented here. The format is based on
   meetings summarised by the pinned, Apache-2.0 `mlx-community/Qwen3.5-4B-MLX-4bit`
   (thinking off), with a fallback to `summary.model` if it can't load (#6, #4).
 
+### Changed
+- New Windows configs default to Ctrl+Shift+R for recording (#5). Existing configs keep
+  their saved shortcut. Remove the `hotkey` line or set it to `"<ctrl>+<shift>+r"` to
+  adopt the new default. To keep this combination in other apps, set `"<ctrl>+<alt>+r"`
+  or disable the shortcut with `""`.
+
 ### Fixed
+- Use CPU transcription when `device = "auto"` finds an incomplete CUDA runtime on Windows (#215).
+- Restore the first-time speaker model download for diarization using the original verified weights.
+- Preserve Unicode paths and values when redirecting `recandcc config` on Windows (#222).
+- Keep Windows tray menus usable across status refreshes. A stale Start, Stop, caption or
+  login toggle cannot change a newer recording or setting (#208).
 - Keep the Windows tray running after answering an Ask-mode recording prompt (#213).
+- Windows dual-track recordings and live captions share one timeline. When the microphone
+  opens later, `me.wav` begins with the matching duration of silence (#224).
+- Windows loopback recordings use native packet times when playback resumes, keeping a
+  quiet interval from shifting the next speaker's words earlier in the recording (#227).
 - A hung network-volume probe no longer blocks the warning for other folders (one probe per
   folder, capped; local results are cached) (#110).
 - Settings errors before the save (temp dir, snapshot file) say "couldn't open settings"
