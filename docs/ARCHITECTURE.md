@@ -101,6 +101,8 @@ This affects only the Settings window and preserves the selected Windows font fa
 
 | Thread / process | Does | Talks via |
 |---|---|---|
+| Windows process-loopback reader (MTA) | Verifies and pins the root, activates the client, copies and releases native packets. A full queue ends that attempt. A verified replacement can resume after a 0.25–2 s retry delay. | Bounded 512-item packet queue |
+| Windows process-loopback converter | Places packets on the recording clock and fills missing intervals with silence. Stop waits up to 3 s for the reader and 2 s for the converter. | Recorder frame callback |
 | `rcc-audiotap capture` (process) | Core Audio IO proc → copy → conversion queue → stdout; silence-filler timer | pipe (raw f32le) |
 | `rcc-audiotap monitor` (process) | Polls Core Audio process list | pipe (JSON lines) |
 | `rcc-audiotap hotkey` (process) | Carbon `RegisterEventHotKey` + AppKit run loop; one line per press; exits on stdin EOF | pipe (JSON lines) |
@@ -348,7 +350,7 @@ Not yet: live level meters, caption priority by sensitivity.
 ### Two tracks → speaker labels for free
 
 A system source that requires asynchronous scope confirmation can start alongside the
-mic. Its converter stages the first audio blocks until the recorder knows the scope.
+mic. The track writer holds the converter's first audio blocks until the recorder knows the scope.
 If confirmation fails, the recorder discards those blocks and reuses the writer and
 original clock for system-wide output. The UI reports which output was available.
 
