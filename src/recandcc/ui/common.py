@@ -123,8 +123,10 @@ PERM_LABELS = {
     "unknown": "❔ unknown",
 }
 
+LOCAL_DEVICE_NAME = "PC" if sys.platform == "win32" else "Mac"
 ONBOARDING_TEXT = (
-    "RecAndCC records your calls and videos locally and transcribes them on this Mac.\n\n"
+    "RecAndCC records your calls and videos locally and transcribes them "
+    f"on this {LOCAL_DEVICE_NAME}.\n\n"
     "To do that it needs:\n"
     '• Microphone access — to record your side of a call ("Me").\n'
     '• System audio access — to record what the other people / the video say ("Others").\n\n'
@@ -2371,4 +2373,5 @@ __all__ = [
     "PROMPTING",
     "RECORDING",
     "ONBOARDING_TEXT",
+    "LOCAL_DEVICE_NAME",
 ]

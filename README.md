@@ -456,8 +456,9 @@ provider's API-key page, then asks for the key, which is kept in your keychain. 
 per use as API credit, separate from a ChatGPT or Claude subscription: set a spending limit on
 that site. A summary that needs a key and has none opens the same sign-in once and is written
 after the key is saved. If you cancel setup, use the menu's **Sign in** action to finish the
-waiting summary later; it does not keep retrying in the background. Choosing **This Mac (local)**
-takes effect immediately for new summaries, and an older cloud sign-in dialog cannot change that selection.
+waiting summary later; it does not keep retrying in the background. Choosing **This PC (local)** on
+Windows or **This Mac (local)** on macOS takes effect immediately for new summaries, and an older
+cloud sign-in dialog cannot change that selection.
 **Sign out** removes the stored keys.
 
 ### Recording people is regulated
