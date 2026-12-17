@@ -84,6 +84,8 @@ while I decide.*
   `ask_timeout_action = "ignore"`).
 - **Given** the audio ends or I stop manually before answering, **then** the recording is
   kept.
+- **When** a Windows Ask prompt is answered, expires or is superseded, **then** its dialog
+  closes and the tray withdraws its active Ask notification while preserving any newer notice.
 
 ### US-04 Off mode and per-app modes
 *As the owner, I want to switch recording off, or treat specific apps differently.*
@@ -156,7 +158,8 @@ while I decide.*
 - **Given** live transcription fails or is off, **then** the whole recording is transcribed
   after it stops.
 - The captions window stays on top (also over full-screen video), never takes focus,
-  remembers its position, auto-scrolls unless I scrolled up, and hides 10 s after the stop.
+  remembers its position and auto-scrolls unless I scrolled up. Windows dismisses captions
+  when recording stops or is discarded; on macOS they hide after the 10 s finished banner.
 
 ### US-12 Speaker labels for the other side
 - **Given** several people on the `Others` track, **then** the final transcript labels them

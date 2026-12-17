@@ -70,9 +70,14 @@ def _app(tray):
     app.ctrl = types.SimpleNamespace(
         events=queue.Queue(), engine=types.SimpleNamespace(state=EngineState(IDLE, Mode.OFF))
     )
-    app._live_id, app.notices, app.search = None, [], FakeWindow()
+    app._live_id, app._live_dir, app._last_kept_live_dir = None, None, None
+    app.notices, app.search = [], FakeWindow()
     app._summary_open, app._naming_lock = False, threading.Lock()
-    app._notify = lambda title, msg: app.notices.append((title, msg))
+    app._notice_lock, app._ask_notice_id = threading.Lock(), None
+    app.icon = types.SimpleNamespace(
+        notify=lambda msg, title: app.notices.append((title, msg)),
+        remove_notification=lambda: app.notices.append(("removed", "")),
+    )
     return app
 
 
@@ -387,11 +392,84 @@ def test_installed_backend_supports_popup_hook():
 def test_prompt_is_dispatched_to_existing_tk_owner_with_its_identity(tray):
     app = _app(tray)
     app.captions = FakeWindow()
+    app.ctrl.engine.state = types.SimpleNamespace(prompt_id=41)
     app.ctrl.events.put(("prompt", "test app", tray.TriggerKind.MEDIA, 41))
     app._drain()
     assert app.captions.posted == [
         ("prompt", app._prompt_window, "test app", tray.TriggerKind.MEDIA, 41)
     ]
+    app._retire_ask_notice(41)
+    assert len(app.notices) == 1
+    app._retire_ask_notice(None)
+    assert app.notices[-1] == ("removed", "")
+
+
+def test_stale_ask_is_dropped_and_hotkey_notice_survives_prompt_retirement(tray):
+    app = _app(tray)
+    app.captions = FakeWindow()
+    prompt = ("prompt", "test", tray.TriggerKind.MEDIA, 5)
+    app.ctrl.events.put(prompt)
+    app._drain()
+    assert not app.captions.posted and not app.notices
+
+    app.ctrl.engine.state = types.SimpleNamespace(prompt_id=5)
+    app.ctrl.events.put(prompt)
+    app._drain()
+    app.ctrl.events.put(("notice", "Recording stopped", ""))
+    app._drain()
+    app._retire_ask_notice(None)
+    assert app.notices[-1] == ("Recording stopped", "")
+
+
+def test_notice_failures_retire_the_last_shown_ask_once(tray):
+    app = _app(tray)
+    app._notify("Ask", "", prompt_id=3)
+    calls = []
+
+    def unavailable(*args):
+        calls.append(args)
+        raise OSError("tray unavailable")
+
+    app.icon.notify = app.icon.remove_notification = unavailable
+    app._notify("New", "")
+    app._retire_ask_notice(None)
+    app._retire_ask_notice(None)
+    assert calls == [("", "New"), ()]
+
+
+def test_recording_end_hides_only_its_captions_and_restores_last_kept_target(tray):
+    app = _app(tray)
+    app.captions, app.notes = FakeWindow(), FakeWindow()
+
+    def deliver(*events):
+        for event in events:
+            app.ctrl.events.put(event)
+        app._drain()
+
+    deliver(("live_start", "a", "A", "dir-a"), ("capture_end", "a", "dir-a", True))
+    assert app.captions.posted == [("show", "A", True), ("end",)]
+    app._apply_captions()
+    deliver(("live", "a", []), ("live_end", "a"))
+    assert len(app.captions.posted) == 2
+    deliver(("live_start", "b", "B", "dir-b"), ("live", "a", []), ("live_end", "a"))
+    assert app._live_dir == "dir-b" and app.captions.posted[-1] == ("show", "B", True)
+    deliver(("live", "b", []), ("capture_end", "b", "dir-b", False), ("live", "b", []))
+    assert app.captions.posted[-2:] == [("append", []), ("end",)]
+    assert app._live_dir == "dir-a" and app._live_id is None
+    assert not app.search.posted and not app.notes.posted
+
+
+def test_failed_caption_worker_hides_before_first_session_is_discarded(tray):
+    app = _app(tray)
+    app.captions = FakeWindow()
+    app.ctrl.events.put(("live_start", "a", "First", "dir-a"))
+    app.ctrl.events.put(("live_end", "a"))
+    app._drain()
+    assert app.captions.posted == [("show", "First", True), ("end",)]
+    assert app._live_dir == "dir-a"
+    app.ctrl.events.put(("capture_end", "a", "dir-a", False))
+    app._drain()
+    assert app._live_id is None and app._live_dir is None
 
 
 def test_prompt_uses_toplevel_and_cancels_timer_on_close(tray, monkeypatch):

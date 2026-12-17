@@ -4,6 +4,7 @@ Run with uv run python scripts/check_windows_ask.py. No audio devices are opened
 """
 
 import gc
+import queue
 import sys
 import threading
 import time
@@ -32,9 +33,9 @@ def main() -> None:
     errors = []
 
     def guard(callback):
-        def run():
+        def run(*args):
             try:
-                callback()
+                callback(*args)
             except Exception as exc:
                 errors.append(exc)
                 done.set()
@@ -42,9 +43,52 @@ def main() -> None:
         return run
 
     def exercise(root, _app, _kind, _id):
+        def verify_captions():
+            import tkinter as tk
+
+            (captions,) = root.winfo_children()
+            other = tk.Toplevel(root)
+            app.captions = ui
+            app._live_id = app._live_dir = app._last_kept_live_dir = None
+            app.ctrl.events = queue.Queue()
+            app.cfg.live_captions = True
+            show_a = ("live_start", "a", "A", "a")
+            show_b = ("live_start", "b", "B", "b")
+            late_a = (("live", "a", []), ("live_end", "a"))
+            steps = iter(
+                (
+                    ((show_a,), True),
+                    ((("capture_end", "a", "a", True), *late_a), False),
+                    ((show_b, *late_a), True),
+                    ((("capture_end", "b", "b", False), ("live", "b", [])), False),
+                )
+            )
+
+            def advance():
+                step = next(steps, None)
+                if step is None:
+                    other.destroy()
+                    done.set()
+                    return
+                events, visible = step
+                for event in events:
+                    app.ctrl.events.put(event)
+                app._drain()
+
+                def check_view(*_unused):
+                    root.update_idletasks()
+                    if bool(captions.winfo_viewable()) != visible or not other.winfo_viewable():
+                        raise AssertionError("unexpected recording or independent window state")
+                    root.after_idle(guard(advance))
+
+                # Inspect the real Tk surface after its preceding FIFO commands ran.
+                ui.post("prompt", guard(check_view), "", None, 0)
+
+            advance()
+
         def step(i):
             if i == len(outcomes):
-                done.set()
+                verify_captions()
                 return
             outcome = outcomes[i]
             state.prompt_id = i
@@ -86,7 +130,7 @@ def main() -> None:
         raise errors[0]
     if len(answers) != 15:
         raise AssertionError("unexpected number of answers")
-    sys.stdout.write("Windows Ask: 30 prompt outcomes passed\n")
+    sys.stdout.write("Windows Ask: 30 prompt outcomes and 4 caption visibility checks passed\n")
 
 
 if __name__ == "__main__":

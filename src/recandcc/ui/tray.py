@@ -4,10 +4,10 @@ pystray runs its own message loop in ``icon.run()``; a poll thread drains
 ``Controller.events`` every 0.5 s and updates the icon image and tooltip. The GUI thread owns the
 native popup and rebuilds it on open, keeping its handle valid throughout Win32 menu tracking.
 Record prompts: a tray notification plus a small always-on-top tkinter window with
-Keep / Always / Discard buttons (on the captions Tk thread, auto-closes after
-``ask_timeout_s``). Dismissing the dialog leaves the configured timeout action in effect.
-Live captions: ``TkCaptions``, a topmost tkinter window on its own Tk thread, fed through a
-queue from the ``live_start``, ``live`` and ``live_end`` events. See #5 for hardware coverage.
+Keep / Always / Discard buttons on the captions Tk thread. The prompt and its active tray
+notification retire when the decision expires. Closing the dialog leaves the timeout in effect.
+Live captions: ``TkCaptions`` displays active sessions on its Tk thread. Capture end closes
+the window while kept transcripts finish on a worker. See #5 for hardware coverage.
 Meeting notes: ``TkNotes``, the same pattern (list, open/rename/delete via the Controller).
 Transcript search: ``TkSearch``, a small window on its own Tk thread (query entry, results
 list); the search runs on a Controller worker and its hits arrive as a ``search`` event,
@@ -45,7 +45,6 @@ from .captions import (
     CaptionBuffer,
     geometry_width,
     header_text,
-    should_auto_hide,
     text_area_width,
     tk_label_tag,
     tk_parts,
@@ -183,7 +182,7 @@ class TkCaptions:
         text.configure(state="disabled")
 
         buf = CaptionBuffer()
-        st = {"title": "", "started": None, "ended": None, "visible": False}
+        st = {"title": "", "started": None, "visible": False}
 
         fonts: dict = {}  # one Font per kind, reused for every measure
         wrapped: dict = {}  # (line, width) -> pieces, so an append doesn't re-measure all lines
@@ -273,7 +272,7 @@ class TkCaptions:
                     op = cmd[0]
                     if op == "show":
                         buf.clear()
-                        st.update(title=cmd[1] or "", started=time.monotonic(), ended=None)
+                        st.update(title=cmd[1] or "", started=time.monotonic())
                         render(True)
                         set_visible(bool(cmd[2]))
                     elif op == "prompt":
@@ -283,8 +282,11 @@ class TkCaptions:
                         if buf.add(cmd[1]):
                             render()
                     elif op == "end":
-                        if st["started"] is not None:
-                            st["ended"] = time.monotonic()
+                        set_visible(False)
+                        st.update(title="", started=None)
+                        buf.clear()
+                        wrapped.clear()
+                        render()
                     elif op == "hide":
                         set_visible(False)
                     elif op == "reveal" and st["started"] is not None:
@@ -295,12 +297,8 @@ class TkCaptions:
             except Exception:
                 log.exception("captions window update failed")
             if st["started"] is not None:
-                if should_auto_hide(st["ended"], time.monotonic()):
-                    set_visible(False)
-                    st.update(started=None, ended=None)
-                else:
-                    elapsed = time.monotonic() - st["started"]
-                    win.title(header_text(st["title"], elapsed, finished=st["ended"] is not None))
+                elapsed = time.monotonic() - st["started"]
+                win.title(header_text(st["title"], elapsed))
             root.after(self.POLL_MS, poll)
 
         root.after(self.POLL_MS, poll)
@@ -686,6 +684,9 @@ class TrayApp:
         self.notes = TkNotes(ctrl)
         self._live_id: str | None = None
         self._live_dir: str | None = None
+        self._last_kept_live_dir: str | None = None
+        self._notice_lock = threading.Lock()
+        self._ask_notice_id: int | None = None
         self._naming_open = False  # a speaker chooser/name dialog is up
         self._naming_since = 0.0  # monotonic start of the open flow
         self._naming_lock = threading.Lock()
@@ -909,11 +910,6 @@ class TrayApp:
         if self._live_dir:
             open_session_async(self._live_dir, open_path, live=True)
 
-    def _live_started(self, session_id: str, title: str) -> None:
-        self._live_id = session_id
-        self._live_dir = self.ctrl.engine.state.session_dir or self._live_dir
-        self.captions.post("show", title, bool(self.cfg.live_captions))
-
     def _toggle_login(self, shown: bool) -> None:
         try:
             if autostart.is_enabled() != shown:
@@ -1071,11 +1067,23 @@ class TrayApp:
             except Exception:
                 log.exception("tray poll failed")
 
-    def _notify(self, title: str, msg: str) -> None:
-        try:
-            self.icon.notify(msg, title)
-        except Exception:
-            log.debug("notify failed", exc_info=True)
+    def _notify(self, title: str, msg: str, *, prompt_id: int | None = None) -> None:
+        with self._notice_lock:
+            try:
+                self.icon.notify(msg, title)
+                self._ask_notice_id = prompt_id
+            except Exception:
+                log.debug("notify failed", exc_info=True)
+
+    def _retire_ask_notice(self, current_id: int | None) -> None:
+        # Win32 removes the current balloon for this icon, irrespective of its origin.
+        with self._notice_lock:
+            if self._ask_notice_id is not None and self._ask_notice_id != current_id:
+                self._ask_notice_id = None
+                try:
+                    self.icon.remove_notification()
+                except Exception:
+                    log.debug("removing Ask notification failed", exc_info=True)
 
     def _drain(self) -> None:
         while True:
@@ -1085,7 +1093,9 @@ class TrayApp:
                 return
             if ev[0] == "prompt":
                 _, app, kind, pid = ev
-                self._notify(*prompt_notice(app, kind))
+                if pid is None or self.ctrl.engine.state.prompt_id != pid:
+                    continue
+                self._notify(*prompt_notice(app, kind), prompt_id=pid)
                 self.captions.post("prompt", self._prompt_window, app, kind, pid)
             elif ev[0] == "notice":
                 self._notify(ev[1], ev[2])
@@ -1097,15 +1107,19 @@ class TrayApp:
                 self._notify("Settings window unavailable", "Opening config.toml")
                 threading.Thread(target=open_path, args=(CONFIG_PATH, True), daemon=True).start()
             elif ev[0] == "live_start":
-                self._live_started(ev[1], ev[2])
+                _, self._live_id, title, self._live_dir = ev
+                self.captions.post("show", title, bool(self.cfg.live_captions))
             elif ev[0] == "live":
-                if ev[1] != self._live_id:
-                    self._live_started(ev[1], "")
-                self.captions.post("append", ev[2])
-            elif ev[0] == "live_end":
                 if ev[1] == self._live_id:
+                    self.captions.post("append", ev[2])
+            elif ev[0] in ("capture_end", "live_end") and ev[1] == self._live_id:
+                self.captions.post("end")
+                if ev[0] == "capture_end":
+                    _, _, directory, kept = ev
                     self._live_id = None
-                    self.captions.post("end")
+                    if kept:
+                        self._last_kept_live_dir = directory
+                    self._live_dir = self._last_kept_live_dir
             elif ev[0] == "speakers":
                 self._pick_speaker(ev[1], ev[2])
             elif ev[0] == "named":  # notices never carry a name or label
@@ -1133,8 +1147,7 @@ class TrayApp:
 
     def _render(self) -> None:
         st = self.ctrl.engine.state
-        if self._live_id is not None and st.session_dir:
-            self._live_dir = st.session_dir
+        self._retire_ask_notice(st.prompt_id)
         if st.status == RECORDING:
             color = COLORS["rec"]
         elif st.status == PROMPTING:
