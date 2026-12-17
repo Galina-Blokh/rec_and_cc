@@ -4,6 +4,7 @@ cloud summary that waits for its key (sign-in once, then the summary is queued a
 Stories: US-36.
 """
 
+import sys
 import threading
 import tomllib
 from datetime import datetime
@@ -76,6 +77,14 @@ def test_the_submenu_checks_only_the_current_provider():
     expected = ["local", "openai", "anthropic", "claude-code", "codex", "grok"]
     assert [p for p, _, _ in rows] == expected
     assert [title for _, title, on in rows if on] == ["ChatGPT (OpenAI)"]
+
+
+@pytest.mark.parametrize("selected", ["local", "openai"])
+def test_local_summary_title_and_checked_provider(selected):
+    expected_title = "This PC (local)" if sys.platform == "win32" else "This Mac (local)"
+    rows = present.summary_provider_rows(selected)
+    assert [title for provider, title, _ in rows if provider == "local"] == [expected_title]
+    assert [provider for provider, _, checked in rows if checked] == [selected]
 
 
 def test_the_sign_in_prompt_hides_the_answer_and_says_what_a_key_costs():

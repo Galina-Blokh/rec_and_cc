@@ -5,6 +5,7 @@ search results.
 Stories: US-03, US-04, US-05, US-11, US-15, US-16, US-17, US-19, US-20.
 """
 
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -127,6 +128,8 @@ def test_prompt_dialog_choice_maps_buttons_and_ignores_the_rest():
 
 def test_onboarding_dialog():
     script = p.onboarding_script()
+    device = "PC" if sys.platform == "win32" else "Mac"
+    assert f"transcribes them on this {device}." in script
     assert 'with title "Welcome to RecAndCC"' in script
     assert 'buttons {"Later", "Grant now"} default button "Grant now"' in script
     assert p.onboarding_accepted("button returned:Grant now\n")

@@ -14,7 +14,7 @@ All notable changes to RecAndCC are documented here. The format is based on
   transcription options. **Edit config.toml** opens the complete configuration (#206).
 - Opt in to date- and topic-named meeting folders after a summary on Windows or macOS with `summary.rename_folder` (#198).
 - A later summary can move a finished meeting after a local writer exits unexpectedly. Recording, transcription and deferred speaker labels keep their folder until their last write. Finished folders with an unverified older recording lock stay in place (#255).
-- Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this Mac, ChatGPT
+- Cloud summaries in the menus (macOS and Windows tray): **Summaries with** picks this computer, ChatGPT
   or Claude; **Sign in** opens the provider's key page and keeps the key in the keychain; a summary
   without a key opens the same sign-in once and is written after the key is saved (US-36, #177).
 - An unsigned, per-user Windows installer recipe for acceptance testing. Its versioned
@@ -50,6 +50,9 @@ All notable changes to RecAndCC are documented here. The format is based on
   or disable the shortcut with `""`.
 
 ### Fixed
+
+- The Windows **Summaries with** menu now labels the local provider **This PC (local)**. The
+  shared welcome text also uses the Windows device name.
 - Windows runtime builds now use the same committed wheel and lockfile inputs under either
   Git `core.autocrlf` setting (#210).
 - Windows launch at login preserves a registry entry owned by another command or checkout.

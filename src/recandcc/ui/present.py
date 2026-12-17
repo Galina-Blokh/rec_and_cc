@@ -15,6 +15,7 @@ from ..config import language_code, normalize_languages
 from ..models import Mode, SessionInfo, TriggerKind
 from ..retention import RETENTION_CHOICES
 from .common import (
+    LOCAL_DEVICE_NAME,
     ONBOARDING_TEXT,
     PERM_LABELS,
     PERM_TITLES,
@@ -69,7 +70,7 @@ def retention_menu(current: int) -> list[tuple[int | None, str, bool]]:
 
 
 SUMMARY_PROVIDER_TITLES = {
-    "local": "This Mac (local)",
+    "local": f"This {LOCAL_DEVICE_NAME} (local)",
     "openai": "ChatGPT (OpenAI)",
     "anthropic": "Claude (Anthropic)",
     "claude-code": "Claude Code (your Claude plan)",
