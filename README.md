@@ -217,8 +217,10 @@ screen shows the text as it is spoken, one line per phrase, labelled `Me` and, f
 (English and Russian mixed freely). It stays on top of other windows, including full-screen
 video and Zoom, on every desktop, and never takes keyboard focus. Drag or resize it and it
 remembers where you put it. It scrolls along with new text unless you scroll up to reread
-something. When the recording stops it shows "Recording finished — transcript saved" and
-hides itself after 10 seconds. The close button hides it until the next recording; to turn
+something. On Windows, stopping or discarding a recording dismisses its captions. A kept
+transcript finishes in the background and the tray announces when it is ready. On macOS the
+panel shows "Recording finished — transcript saved" and hides after 10 seconds.
+The close button hides it until the next recording; to turn
 captions off for good, untick **Show live captions** in the menu. Captions need live
 transcription (`transcription.live = true`, the default).
 

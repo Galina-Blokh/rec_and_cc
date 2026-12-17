@@ -90,14 +90,17 @@ def test_live_session_events_and_finalize(tmp_path):
     evs = events_until(ctrl, "live")
     sid = ctrl.engine.recorder.session.id
     start = next(e for e in evs if e[0] == "live_start")
-    assert start == ("live_start", sid, "Manual recording")
+    session_dir = ctrl.engine.recorder.session.directory
+    assert start == ("live_start", sid, "Manual recording", str(session_dir))
     live_segs = [s for e in evs if e[0] == "live" for s in e[2]]
     assert [s.text for s in live_segs] == [phrase(1)]  # before the session stopped
-    session_dir = ctrl.engine.recorder.session.directory
 
     ctrl.engine.stop()
     ctrl.engine.tick()
     evs = events_until(ctrl, "live_end")
+    assert evs.index(("capture_end", sid, str(session_dir), True)) < next(
+        i for i, e in enumerate(evs) if e[0] == "live"
+    )
     # the tail (no trailing silence) is flushed and shown before live_end
     assert [s.text for e in evs if e[0] == "live" for s in e[2]] == [phrase(4)]
     assert evs[-1] == ("live_end", sid)
@@ -117,6 +120,7 @@ def test_discard_cancels_live(tmp_path):
     sid = ctrl.engine.recorder.session.id
     ctrl.engine._do_discard()
     evs = events_until(ctrl, "live_end")
+    assert ("capture_end", sid, str(session_dir), False) in evs
     assert evs[-1] == ("live_end", sid)
     deadline = time.monotonic() + 5  # deleted on a background thread
     while session_dir.exists() and time.monotonic() < deadline:
@@ -125,6 +129,28 @@ def test_discard_cancels_live(tmp_path):
     time.sleep(0.5)
     assert not session_dir.exists()  # nothing written afterwards
     assert ctrl.tq.pending() == 0
+    ctrl.shutdown()
+
+
+def test_capture_end_keeps_identity_after_attach_and_stop_fail(tmp_path, monkeypatch):
+    ctrl, _, _ = make_ctrl(tmp_path)
+
+    def failed_attach(_feed):
+        raise RuntimeError("synthetic attach failure")
+
+    monkeypatch.setattr(ctrl.engine.recorder, "add_listener", failed_attach)
+    ctrl.engine.start_manual()
+    ctrl.engine.tick()
+    start = next(e for e in events_until(ctrl, "live_end") if e[0] == "live_start")
+    stop = ctrl.engine.recorder.stop
+
+    def failed_stop():
+        stop()
+        raise OSError("synthetic stop failure")
+
+    monkeypatch.setattr(ctrl.engine.recorder, "stop", failed_stop)
+    ctrl.engine._do_discard()
+    assert events_until(ctrl, "capture_end")[-1] == ("capture_end", start[1], start[3], False)
     ctrl.shutdown()
 
 

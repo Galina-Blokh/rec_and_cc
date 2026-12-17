@@ -167,7 +167,7 @@ def _ctrl(tmp_path, session_dir=None, pending=0):
         summary=types.SimpleNamespace(enabled=False),
     )
     c._lock, c._in_flight, c._notes_scanning = threading.RLock(), set(), threading.Lock()
-    c._live, c.transcriber = None, None
+    c._live, c._live_capture, c.transcriber = None, None, None
     c.events = queue.Queue()
     c.engine = types.SimpleNamespace(state=types.SimpleNamespace(session_dir=session_dir))
     c.tq = types.SimpleNamespace(pending=lambda: pending)
@@ -523,6 +523,7 @@ def test_mac_summary_picker_and_ready_notice(tmp_path, monkeypatch, caplog):
     app._show_summary_pick(notes.scan_notes(tmp_path))
     assert picked.wait(5) and acted == [(s.directory, "summarize", False)]
     app.ctrl.events.put(("summary_ready", s.directory / "summary.md", "zoom.us"))
+    app.ctrl.events.put(("capture_end", "s", str(s.directory), True))
     app._drain_events()
     assert notices[-1] == ("Summary ready", "zoom.us")
     assert opened == [s.directory / "summary.md"]

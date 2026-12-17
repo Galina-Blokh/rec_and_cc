@@ -5,7 +5,8 @@ engine/queue callbacks (which arrive on worker threads) into events on a thread-
 ``queue.Queue``. The UI drains that queue from its own main-thread timer, so no UI object
 is ever touched from a worker thread. With ``transcription.live`` each session gets a
 ``LiveTranscriber`` (fed by the recorder's frame tap) that posts ``live_start`` / ``live`` /
-``live_end`` events, and its ``finish()`` replaces the post-session transcription. Slow
+``live_end`` events. The controller posts ``capture_end`` at recorder stop so the Windows
+tray can immediately dismiss captions. ``finish()`` replaces the post-session transcription. Slow
 things (permission checks, scanning for recent transcripts) run on short-lived worker threads
 and publish results under ``self._lock``.
 
@@ -585,6 +586,7 @@ class Controller:
             transcriber.on_notice = self.post_notice
         self.tq = tq
         self._live = None  # LiveTranscriber of the session being recorded (engine thread)
+        self._live_capture: tuple[str, str] | None = None  # announced even if attaching fails
         self._live_done: dict[str, LiveTranscriber] = {}  # session id -> flushed LiveTranscriber
         from ..detect.room import RoomMonitor
 
@@ -1157,7 +1159,9 @@ class Controller:
             on_segments=lambda segs: self.events.put(("live", sid, segs)),
             on_end=lambda: self.events.put(("live_end", sid)),
         )
-        self.events.put(("live_start", sid, live_title(session)))
+        directory = str(session.directory)
+        self._live_capture = sid, directory
+        self.events.put(("live_start", sid, live_title(session), directory))
         try:
             add_listener(live.feed)
         except Exception:
@@ -1169,6 +1173,10 @@ class Controller:
         log.info("live transcription on for %s", sid)
 
     def _on_session_end(self, session: SessionInfo | None, kept: bool) -> None:
+        capture, self._live_capture = self._live_capture, None
+        if capture is not None:
+            sid, directory = capture
+            self.events.put(("capture_end", sid, directory, kept))
         if not kept:
             # Dropped: the engine deletes it. Without a session (the recorder failed to stop)
             # forget every folder but a running one; queued sessions stay busy via note_busy's

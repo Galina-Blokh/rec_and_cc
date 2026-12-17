@@ -643,6 +643,10 @@ stop ─► flush(): tail phrase ∥ diarization, final transcript.md/.srt/.json
 discard / too short ─► cancel() (nothing written) ─► live_end ─► directory deleted
 ```
 
+The controller posts `capture_end` with the recording identity before flushing or cancelling
+its live worker. The Windows tray uses it to dismiss that session's captions. The separate
+`live_end` event marks the end of live transcription and still drives the macOS finished banner.
+
 At startup, sessions with `transcribed = false` (for example after quitting mid-queue) are
 queued again. A session an earlier run never stopped (crash, force-quit, power loss:
 `session.json` still has no `ended_at`) is finished first, on the same worker thread: its
