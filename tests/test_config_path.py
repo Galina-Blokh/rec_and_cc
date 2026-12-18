@@ -4,6 +4,7 @@ Stories: none.
 """
 
 import importlib
+import tomllib
 
 import pytest
 
@@ -37,6 +38,30 @@ def test_guarded_constant_points_under_tmp(module, name, tmp_path):
 
 def test_bare_output_dir_default_is_private(tmp_path):
     assert tmp_path in config.Config().output_dir.parents
+
+
+def test_windows_first_run_keeps_transcribes_out_of_redirected_documents(tmp_path, monkeypatch):
+    profile = tmp_path / "Test Profile"
+    documents = profile / "OneDrive" / "Documents"
+    monkeypatch.setenv("USERPROFILE", str(profile))
+    monkeypatch.setenv("HOME", str(profile))
+    monkeypatch.setattr(config.platformdirs, "user_documents_dir", lambda: str(documents))
+    monkeypatch.setattr(config, "DEFAULT_OUTPUT_DIR", config._default_output_dir("win32"))
+
+    expected = profile / "Transcribes"
+    assert config.load_config().output_dir == expected
+    saved = tomllib.loads(config.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert saved["output_dir"] == str(expected)
+    assert not documents.exists()
+    assert config._default_output_dir("darwin") == documents / "Transcribes"
+
+
+def test_saved_output_folder_takes_precedence_over_new_default(tmp_path, monkeypatch):
+    saved = tmp_path / "Custom folder"
+    config.Config(output_dir=saved).save()
+    monkeypatch.setattr(config, "DEFAULT_OUTPUT_DIR", tmp_path / "Transcribes")
+    assert config.load_config(migrate=True).output_dir == saved
+    assert config.load_config().output_dir == saved
 
 
 def test_bare_save_and_load_use_the_patched_path(tmp_path, monkeypatch):

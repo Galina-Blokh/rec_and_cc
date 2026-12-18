@@ -28,8 +28,8 @@ account, nothing uploaded.
   more request with the same transcript. It does not learn voice profiles.
 - 🌍 **English and Russian** are detected automatically, even when the language switches
   mid-meeting. **Hebrew** can be added (`languages = ["en", "ru", "he"]`): captions and
-  transcripts show it right to left (Windows captions reorder RTL text themselves, as Tk does no
-  bidi; unit tests cover layout, and visual Hebrew ordering on Windows remains open). Hebrew accuracy with the stock model
+  transcripts show it right to left. [Windows caption checks](docs/windows-caption-check.md)
+  measure speaker placement and wrapping in mixed Hebrew and English. Hebrew accuracy with the stock model
   is not yet tuned; for better Hebrew, opt in to the Hebrew-tuned
   [ivrit.ai](https://huggingface.co/ivrit-ai) Whisper: with
   `language_models = { he = "ivrit-ai/whisper-large-v3-turbo-ct2" }` Hebrew regions are
@@ -44,7 +44,9 @@ account, nothing uploaded.
 - 🔐 On macOS, a first-run setup dialog guides you through permissions. On Windows, the tray can open microphone privacy settings.
 - 💻 macOS 14.4+ menu-bar app and Windows 11 tray app. [Run the Windows app from source](#windows).
 
-Transcripts are saved to **`~/Documents/Transcribes/<date>/<time>_<app>/`**:
+Windows saves new sessions in **`%USERPROFILE%\Transcribes`** by default.
+On macOS the default is **`~/Documents/Transcribes`**. Each session has its own
+`<date>/<time>_<app>/` folder.
 
 ```
 2026-10-26/
@@ -301,7 +303,7 @@ can be identified. [Selection and fallback details](docs/adr/0016-windows-proces
 documented in **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**. The most useful ones:
 
 ```toml
-output_dir = "/Users/you/Documents/Transcribes"
+output_dir = "~/Transcribes"  # Windows default. On macOS the default is ~/Documents/Transcribes.
 
 [detection]
 mode = "ask"                 # off | ask | auto
@@ -495,7 +497,7 @@ models load from disk without contacting anything (tested with all network acces
 
 | What | macOS | Windows |
 |---|---|---|
-| Recordings (`*.wav`), transcripts (`transcript.md/.json/.srt`), summaries (`summary.md`), `session.json` | `~/Documents/Transcribes/` (or your `output_dir`) | `Documents\Transcribes\` |
+| Recordings (`*.wav`), transcripts (`transcript.md/.json/.srt`), summaries (`summary.md`), `session.json` | `~/Documents/Transcribes/` (or your `output_dir`) | `%USERPROFILE%\Transcribes\` (or your `output_dir`) |
 | Settings (`config.toml`) | `~/Library/Application Support/RecAndCC/` | `%LOCALAPPDATA%\RecAndCC\` |
 | Worker locks for folder moves | `worker-transition.lock` beside the config and `~/Library/Caches/RecAndCC/worker-claims/` | `worker-transition.lock` beside the config and `%LOCALAPPDATA%\RecAndCC\Cache\worker-claims\` |
 | Search index (`search.sqlite3`: a copy of the transcript text, owner-only) | `~/Library/Application Support/RecAndCC/` | `%LOCALAPPDATA%\RecAndCC\` |
@@ -517,8 +519,12 @@ new folder (point `output_dir` at a path that doesn't exist yet); `icacls <folde
 has access. Access lists need an NTFS drive: on a FAT/exFAT USB stick or some network
 shares anyone with access to the drive can read the recordings (RecAndCC warns you once per drive), so keep `output_dir` on a
 local NTFS drive.
-`~/Documents` may be synced by iCloud Drive ("Desktop & Documents Folders") on macOS, and
-`Documents` by OneDrive folder backup on Windows. RecAndCC checks `output_dir` locally (no network)
+Windows configurations without an explicit `output_dir` use a folder directly under the user profile to avoid
+OneDrive backup of Documents. Upgrades preserve the saved `output_dir` and existing
+files. To change that setting, use `output_dir = "~/Transcribes"` in `config.toml`.
+Changing the setting does not move past sessions.
+
+On macOS, iCloud Drive may sync Documents. RecAndCC checks `output_dir` locally (no network)
 while it runs: if it lies in iCloud Drive (including "Desktop & Documents"),
 `~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive, Box), `~/Dropbox`, `~/Google Drive`,
 `~/OneDrive*`, `~/Box`, `~/Box Sync` (case-insensitive, also through symlinks),
@@ -576,7 +582,9 @@ rm -rf ~/Applications/RecAndCC.app                # the app (and the repo folder
 ```
 
 Remove the Microphone / System audio permissions in System Settings → Privacy & Security. On
-Windows, delete the folders listed in the table above.
+Windows, check the storage table above and your saved `output_dir`. Earlier versions could
+save sessions under Documents, including in OneDrive. If you want to remove past recordings
+too, check any previous output folders. Deleting synced files can affect other devices.
 
 ## Troubleshooting
 
@@ -630,8 +638,8 @@ On December 18, 2026, an [in-place Windows 11 upgrade](docs/EVALUATION.md#window
 preserved the configuration and kept launch at login enabled. The new version started from
 the Start menu. On a [clean Windows 11 Enterprise evaluation VM](docs/EVALUATION.md#windows-11-clean-install),
 a standard user installed, repaired, upgraded, rolled back and removed the app. Both builds
-ran without a separate Python or uv installation. Startup after signing in and publisher
-signing remain open. [Installer guide](docs/windows-installer.md)
+ran without a separate Python or uv installation. A [guest sign-in check](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7838934995)
+confirmed automatic startup. The personal installer is unsigned. [Installer guide](docs/windows-installer.md)
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc

@@ -8,8 +8,8 @@ for the startup command and the directory checks used during installation. The
 [installer CI guide](windows-installer-ci.md) describes the Windows Server standard-user upgrade test.
 See the [clean Windows 11 installation results](EVALUATION.md#windows-11-clean-install) for
 the unsigned builds tested under [#210](https://github.com/Galina-Blokh/rec_and_cc/issues/210).
-Release signatures and Windows trust checks remain under
-[#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
+The personal installer is unsigned. The [public signing proposal](https://github.com/Galina-Blokh/rec_and_cc/issues/207)
+closed without a signed release.
 
 Build the portable runtime at `<stage>\v-<40-digit-commit>`. Put the compiled launchers
 `RecAndCC.exe`, `rcc.exe`, and a UTF-8 `current.txt` without a BOM containing that directory's name in

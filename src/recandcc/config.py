@@ -28,7 +28,15 @@ CONFIG_DIR = Path(platformdirs.user_config_dir(APP_NAME, appauthor=False))
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 LOG_DIR = Path(platformdirs.user_log_dir(APP_NAME, appauthor=False))
 WORKER_CACHE_DIR = Path(platformdirs.user_cache_dir(APP_NAME, appauthor=False)) / "worker-claims"
-DEFAULT_OUTPUT_DIR = Path(platformdirs.user_documents_dir()) / "Transcribes"
+
+
+def _default_output_dir(platform: str) -> Path:
+    """Windows can redirect Documents into OneDrive during folder backup."""
+    base = Path.home() if platform == "win32" else Path(platformdirs.user_documents_dir())
+    return base / "Transcribes"
+
+
+DEFAULT_OUTPUT_DIR = _default_output_dir(sys.platform)
 
 log = logging.getLogger("recandcc.config")
 

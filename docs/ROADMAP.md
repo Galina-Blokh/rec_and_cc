@@ -8,7 +8,7 @@
 - [x] Speaker labels `Me` / `Others` with echo removal
 - [x] Offline speaker diarization of "Others" → `Speaker 1/2/…` in the final transcript
       (3D-Speaker CAM++ via sherpa-onnx, ~8.5 s per hour of audio)
-- [x] Markdown / SRT / JSON transcripts in `~/Documents/Transcribes`
+- [x] Markdown / SRT / JSON transcripts in `~/Transcribes` on Windows and `~/Documents/Transcribes` on macOS
 - [x] RecAndCC.app with in-app permission requests and first-run setup
 - [x] Launch at login; Windows backends ([hardware results](EVALUATION.md#windows-11-hardware))
 - [x] Live transcription while recording + floating live captions window (~1 s behind speech on the GPU)

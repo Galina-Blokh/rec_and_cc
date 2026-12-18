@@ -49,6 +49,8 @@ platformdirs.user_data_dir = lambda *a, **k: str(root / "data")
 from recandcc import cli, cloudsync, config
 paths = (cli.CONFIG_PATH, cli.LOG_FILE, config.DEFAULT_OUTPUT_DIR)
 assert all(p.is_relative_to(root) for p in paths)
+if sys.platform == "win32":
+    assert config.DEFAULT_OUTPUT_DIR == root / "Transcribes"
 cloudsync.cloud_sync_provider = lambda _: "OneDrive" if sys.argv[3] == "True" else None
 cloudsync.network_volume = lambda _: None
 assert not sys.stdout.isatty() and sys.stdout.encoding == sys.argv[2]
@@ -59,7 +61,12 @@ sys.exit(cli.main(["config"]))
     with sink as stream:
         result = subprocess.run(
             [sys.executable, "-c", child, str(tmp_path), encoding, str(existing)],
-            env={**os.environ, "PYTHONIOENCODING": encoding, "PYTHONUTF8": "0"},
+            env={
+                **os.environ,
+                "USERPROFILE": str(tmp_path),
+                "PYTHONIOENCODING": encoding,
+                "PYTHONUTF8": "0",
+            },
             stdout=stream,
             stderr=subprocess.PIPE,
             timeout=45,

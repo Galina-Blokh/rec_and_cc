@@ -21,9 +21,9 @@ or handle only one language per recording.
    mid-meeting. Live captions while recording; the final transcript a few seconds after the
    stop.
 3. **Completely private.** RecAndCC itself never uploads audio or transcripts, and works
-   offline once the models are downloaded. (A synced folder is another matter: the default
-   `~/Documents/Transcribes` may be uploaded by iCloud "Desktop & Documents" or OneDrive
-   folder backup; the app warns when `output_dir` is cloud-synced.)
+   offline once the models are downloaded. On Windows the default `~/Transcribes`
+   avoids OneDrive backup of Documents. On macOS iCloud may sync the default
+   `~/Documents/Transcribes`. The app warns about known cloud-synced folders.
 4. **Invisible when idle.** An always-on menu-bar / tray app that starts at login, uses
    little CPU while waiting, and needs no attention.
 5. **Portable.** macOS first; Windows supported by design so the owner can switch laptops.

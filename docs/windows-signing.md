@@ -2,7 +2,8 @@
 
 Windows releases need an owner-approved Authenticode identity. The verification command
 below checks a signed release file and prints a JSON receipt. RecAndCC never invokes it.
-Public signing and clean-system acceptance are tracked in [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
+The [public signing proposal](https://github.com/Galina-Blokh/rec_and_cc/issues/207) closed
+without a signed release. These instructions apply to a future signed build.
 
 ## Building a release candidate
 
