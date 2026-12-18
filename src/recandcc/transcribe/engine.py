@@ -42,7 +42,7 @@ from .merge import (
     smooth_languages,
     split_on_speaker_change,
 )
-from .output import write_outputs
+from .output import JSON_NAME, MD_NAME, SRT_NAME, write_outputs
 from .revisions import (
     UnpinnedModelError,
     check_download_allowed,
@@ -59,6 +59,10 @@ SPEAKERS = {Track.ME: ME, Track.OTHERS: OTHERS}
 # which is refused by config, is not retried).
 ROUTE_RETRY_S = 300.0
 LANGUAGE_NAMES = {"he": "Hebrew", "en": "English", "ru": "Russian"}  # for notices
+
+
+class MissingSourceAudio(FileNotFoundError):
+    """Re-transcription would replace a transcript with incomplete input."""
 
 
 def diarized_tracks(session: SessionInfo) -> tuple[Track, ...]:
@@ -624,14 +628,23 @@ class Transcriber:
         report = progress or (lambda _f: None)
         report(0.0)
         self._word_failures = 0
-        diarization = self.start_diarization(session)  # CPU threads, overlaps with Whisper
-        audio: dict[Track, np.ndarray] = {}
+        folder = Path(session.directory)
+        paths: dict[Track, Path] = {}
         for track, name in session.tracks.items():
-            path = Path(session.directory) / name
-            if not path.exists():
-                log.warning("session %s: track file %s missing, skipped", session.id, path)
+            path = folder / name
+            if not path.is_file():
+                log.warning("Missing source audio for the %s track", track)
                 continue
-            audio[track] = load_track(path)
+            paths[track] = path
+        # Retention can remove WAVs after a successful transcription. Outputs can
+        # also reach disk before the session metadata is marked transcribed.
+        if (not paths or len(paths) != len(session.tracks)) and (
+            session.transcribed
+            or any((folder / name).exists() for name in (MD_NAME, JSON_NAME, SRT_NAME))
+        ):
+            raise MissingSourceAudio("Cannot replace a transcript with missing source audio")
+        diarization = self.start_diarization(session)  # CPU threads, overlaps with Whisper
+        audio = {track: load_track(path) for track, path in paths.items()}
         duration = max((len(a) for a in audio.values()), default=0) / SAMPLE_RATE
         if session.ended_at:
             duration = max(duration, (session.ended_at - session.started_at).total_seconds())

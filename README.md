@@ -389,7 +389,7 @@ repo):
 |---|---|
 | `recandcc run` | Start the menu-bar app (what RecAndCC.app runs) |
 | `recandcc record --seconds 60 [--no-mic] [--no-transcribe] [-v]` | Record now without the UI; prints the text live as it is spoken, then the transcript path. `--no-transcribe` only records; `-v` shows INFO logs |
-| `recandcc transcribe <session_dir>` | (Re-)transcribe a recorded session |
+| `recandcc transcribe <session_dir>` | Transcribe a session again. If any recorded track is missing, the existing transcript stays unchanged. |
 | `recandcc summarize <session_dir>` | Write the session's `summary.md` (the summary template's sections, by default the built-in six) with the local model |
 | `recandcc monitor [--interval 1.0]` | Live view of which apps do audio and how the rules classify them. Use it to tune the app lists |
 | `recandcc export <session-folder> [--format docx\|pdf\|both]` | Write `transcript.docx` and/or `transcript.pdf` next to the session's transcript (speakers, timestamps, Hebrew right to left; the summary and action items first if there is a `summary.md`); the PDF needs a system font with Latin, Cyrillic and Hebrew (Arial or DejaVu Sans) |

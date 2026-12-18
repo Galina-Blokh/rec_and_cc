@@ -259,10 +259,14 @@ def cmd_transcribe(args) -> int:
     setup_logging(to_file=False)
     cfg = load_config()
     from .models import SessionInfo
+    from .transcribe import MissingSourceAudio
 
     try:
         session = SessionInfo.load(SessionInfo.locate(Path(args.session_dir).expanduser()))
         _transcribe_now(cfg, session)
+    except MissingSourceAudio:
+        print("Missing source audio. The existing transcript was left unchanged.", file=sys.stderr)
+        return 1
     except (FileNotFoundError, BlockingIOError):
         print("Meeting unavailable or busy; retry transcription.", file=sys.stderr)
         return 1
