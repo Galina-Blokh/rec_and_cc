@@ -86,6 +86,29 @@ as a call, and an unknown app that only plays audio counts as media. A media app
 using the mic is treated as a call (Google Meet). The global `mode = "off"` overrides all
 `app_modes`.
 
+### Packaged Teams on Windows
+
+Use `ms-teams` in `ignore_apps` or `app_modes` to cover both the packaged microphone and
+playback. For example, `app_modes = {"ms-teams" = "off"}` disables automatic triggers for
+both. The microphone observation uses the matching label `ms-teams.exe`. It never supplies
+a process ID for capture. The monitor lists the observations separately and shows modes
+per observation. The engine makes a single decision for the group at trigger time.
+
+While the packaged microphone is in the group, any matching Off rule wins. Otherwise
+the first matching current rule takes precedence over an exact `msteams` override, then
+the global mode applies. Choosing **Always** writes Auto for the current group key.
+An older `msteams` mode can therefore affect the whole group when the microphone is
+present. It does not apply to playback alone or change a recording already underway.
+Older ignore patterns still match substrings of `msteams` for the microphone only.
+For `call_apps` and `media_apps`, replace the old spelling with `ms-teams`.
+
+Windows may leave a microphone consent entry active after a crash. Once playback has
+been seen, a lingering package entry alone cannot keep a call open or restart it.
+The inactivity timeout can therefore end a quiet call. Playback returning, or fresh
+activity after a snapshot without the group, starts detection again. A microphone-only
+entry seen first can still be stale. If it starts a call before playback is available,
+app-scoped capture lacks a verified target and the call does not retarget later.
+
 ### Windows application audio
 
 Set `detection.system_audio_scope = "app"` on Windows 11 (build 22000 or newer) to

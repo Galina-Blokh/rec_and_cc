@@ -190,6 +190,106 @@ class Harness:
         return self.eng.state.status
 
 
+TEAMS_RENDER = AudioProcess(23, "ms-teams.exe", "ms-teams.exe", False, True, 9.0)
+TEAMS_MIC = AudioProcess(0, "ms-teams.exe", "ms-teams.exe", True, False, legacy_app_key="msteams")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("disabled", ["msteams", "ms-teams"])
+def test_teams_off_wins_in_both_rule_orders(reverse, disabled):
+    rules = [(key, Mode.OFF if key == disabled else Mode.AUTO) for key in ("ms-teams", "msteams")]
+    h = Harness(Mode.AUTO, app_modes=dict(reversed(rules) if reverse else rules))
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(5)
+    assert h.status == IDLE and not h.rec.starts
+
+
+def test_teams_legacy_off_blocks_media_upgrade():
+    h = _upgrade_harness()
+    h.cfg.detection.app_modes["msteams"] = Mode.OFF
+    h.mon.procs = [CHROME]
+    h.run(4)
+    assert h.status == RECORDING
+    h.mon.procs = [CHROME, TEAMS_RENDER, TEAMS_MIC]
+    h.run(5)
+    assert h.eng.state.kind == TriggerKind.MEDIA and not h.rec.upgrades
+
+
+def test_teams_lingering_mic_blocks_an_existing_room_session():
+    h = _room_harness()
+    _start_room_session(h)
+    h.mon.procs = [TEAMS_RENDER]
+    h.eng.tick()  # A brief sound is not long enough to upgrade the room session.
+    assert h.eng.state.kind == TriggerKind.ROOM
+    h.mon.procs = [TEAMS_MIC]
+    h.eng.tick()
+    assert h.status == IDLE and h.rec.stops == 1 and not h.room.running
+
+
+def test_teams_always_overrides_legacy_ask():
+    h = Harness(Mode.AUTO, app_modes={"msteams": Mode.ASK})
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(4)
+    assert len(h.prompts) == 1
+    h.eng.respond("always")
+    h.eng.tick()
+    assert h.cfg.detection.app_modes["ms-teams"] == Mode.AUTO
+    h.mon.procs = []
+    h.run(25)
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(4)
+    assert len(h.rec.starts) == 2 and len(h.prompts) == 1
+
+
+def test_teams_after_render_mic_alone_neither_extends_nor_restarts_call():
+    h = _room_harness()
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(4)
+    assert h.status == RECORDING
+    last = h.clock.t
+    h.mon.procs = [TEAMS_MIC]
+    h.rec.silence = 0  # The microphone still hears the room.
+    h.run(19)
+    assert h.status == RECORDING
+    assert h.eng._last_seen["ms-teams"] == last
+    assert "ms-teams" not in h.eng._first_seen
+    h.run(1)
+    assert h.status == IDLE and h.rec.stops == 1
+    h.run(30)
+    assert len(h.rec.starts) == 1 and not h.room.running
+    h.mon.procs = []
+    h.run(1)
+    h.mon.procs = [TEAMS_MIC]
+    h.run(4)
+    assert h.status == RECORDING and h.rec.targets[-1] == AppTarget(("ms-teams",))
+    h.mon.procs.append(TEAMS_RENDER)
+    h.run(4)
+    assert len(h.rec.starts) == 2 and not h.rec.targets[-1].pids
+
+
+def test_teams_stop_expires_after_renderer_leaves_despite_lingering_consent():
+    h = Harness(Mode.AUTO)
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(4)
+    h.eng.stop()
+    h.eng.tick()
+    h.mon.procs = [TEAMS_MIC]
+    h.run(25)
+    assert h.status == IDLE and len(h.rec.starts) == 1
+    h.mon.procs = [TEAMS_RENDER, TEAMS_MIC]
+    h.run(2)
+    assert h.status == IDLE
+    h.run(2)
+    assert h.status == RECORDING and len(h.rec.starts) == 2
+
+
+def test_mode_precedence_for_ordinary_apps_is_still_first_match():
+    h = Harness(Mode.ASK, app_modes={"zoom": Mode.AUTO, "us.zoom": Mode.OFF})
+    h.mon.procs = [ZOOM]
+    h.run(4)
+    assert h.status == RECORDING and not h.prompts
+
+
 def test_auto_start_and_stop_on_inactivity():
     h = Harness(Mode.AUTO)
     h.mon.procs = [ZOOM]
