@@ -43,7 +43,7 @@ audio only once it is saved.
 
 | Key | Default | Description |
 |---|---|---|
-| `output_dir` | `~/Documents/Transcribes` | Where sessions are saved (`<date>/<time>_<app>/`). If it is in a known cloud-synced folder (iCloud Drive incl. "Desktop & Documents", `~/Library/CloudStorage`, `~/Dropbox`, `~/Google Drive`, `~/OneDrive*`, `~/Box`; case-insensitive, also through symlinks; Windows: OneDrive, `%USERPROFILE%\Dropbox`, also through junctions; see README → Privacy), the app warns once per folder (log + notification; `recandcc config` too): recordings would be uploaded. Pick a local folder, e.g. `~/Transcribes`, to keep them on this device. The same one-time warning appears for a network volume (SMB/AFP/NFS/WebDAV mount, UNC path or mapped network drive): recordings would leave this device over the network |
+| `output_dir` | Windows `~/Transcribes`, macOS `~/Documents/Transcribes` | Where sessions are saved (`<date>/<time>_<app>/`). A saved path takes precedence on upgrade. Changing it leaves earlier sessions in place. If it is in a known cloud-synced folder (iCloud Drive incl. "Desktop & Documents", `~/Library/CloudStorage`, `~/Dropbox`, `~/Google Drive`, `~/OneDrive*`, `~/Box`; case-insensitive, also through symlinks; Windows: OneDrive, `%USERPROFILE%\Dropbox`, also through junctions; see README → Privacy), the app warns once per folder (log + notification; `recandcc config` too): recordings would be uploaded. Pick a local folder, e.g. `~/Transcribes`, to keep them on this device. The same one-time warning appears for a network volume (SMB/AFP/NFS/WebDAV mount, UNC path or mapped network drive): recordings would leave this device over the network |
 | `autostart` | `false` | Informational; use **menu → Launch at login** or `recandcc autostart on`. On Windows, each checkout manages only its own login command. If another checkout owns the entry, run `recandcc autostart off` from that checkout before enabling this one. |
 | `hotkey` | `"<ctrl>+<alt>+r"` on macOS, `"<ctrl>+<shift>+r"` on Windows | Global shortcut to start or stop recording. Combine `<cmd>`, `<shift>`, `<alt>`/`<option>`, `<ctrl>` or `<win>` with one of `a`–`z`, `0`–`9`, `f1`–`f12` or `space`. Only F1–F12 work without a modifier. On Windows `<cmd>` means Ctrl and `<win>` means the Windows key. Set `""` to disable the shortcut. Changes apply immediately. |
 | `live_captions` | `true` | Show the floating captions window while recording (needs `transcription.live`) |
@@ -226,7 +226,7 @@ through a TOML library: values are kept, comments are not.
 ## Example
 
 ```toml
-output_dir = "/Users/me/Documents/Transcribes"
+output_dir = "~/Transcribes"  # Windows default. On macOS the default is ~/Documents/Transcribes.
 
 [detection]
 mode = "ask"

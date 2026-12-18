@@ -44,7 +44,9 @@ account, nothing uploaded.
 - 🔐 On macOS, a first-run setup dialog guides you through permissions. On Windows, the tray can open microphone privacy settings.
 - 💻 macOS 14.4+ menu-bar app and Windows 11 tray app. [Run the Windows app from source](#windows).
 
-Transcripts are saved to **`~/Documents/Transcribes/<date>/<time>_<app>/`**:
+Windows saves new sessions in **`%USERPROFILE%\Transcribes`** by default.
+On macOS the default is **`~/Documents/Transcribes`**. Each session has its own
+`<date>/<time>_<app>/` folder.
 
 ```
 2026-10-26/
@@ -301,7 +303,7 @@ can be identified. [Selection and fallback details](docs/adr/0016-windows-proces
 documented in **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)**. The most useful ones:
 
 ```toml
-output_dir = "/Users/you/Documents/Transcribes"
+output_dir = "~/Transcribes"  # Windows default. On macOS the default is ~/Documents/Transcribes.
 
 [detection]
 mode = "ask"                 # off | ask | auto
@@ -495,7 +497,7 @@ models load from disk without contacting anything (tested with all network acces
 
 | What | macOS | Windows |
 |---|---|---|
-| Recordings (`*.wav`), transcripts (`transcript.md/.json/.srt`), summaries (`summary.md`), `session.json` | `~/Documents/Transcribes/` (or your `output_dir`) | `Documents\Transcribes\` |
+| Recordings (`*.wav`), transcripts (`transcript.md/.json/.srt`), summaries (`summary.md`), `session.json` | `~/Documents/Transcribes/` (or your `output_dir`) | `%USERPROFILE%\Transcribes\` (or your `output_dir`) |
 | Settings (`config.toml`) | `~/Library/Application Support/RecAndCC/` | `%LOCALAPPDATA%\RecAndCC\` |
 | Worker locks for folder moves | `worker-transition.lock` beside the config and `~/Library/Caches/RecAndCC/worker-claims/` | `worker-transition.lock` beside the config and `%LOCALAPPDATA%\RecAndCC\Cache\worker-claims\` |
 | Search index (`search.sqlite3`: a copy of the transcript text, owner-only) | `~/Library/Application Support/RecAndCC/` | `%LOCALAPPDATA%\RecAndCC\` |
@@ -517,8 +519,12 @@ new folder (point `output_dir` at a path that doesn't exist yet); `icacls <folde
 has access. Access lists need an NTFS drive: on a FAT/exFAT USB stick or some network
 shares anyone with access to the drive can read the recordings (RecAndCC warns you once per drive), so keep `output_dir` on a
 local NTFS drive.
-`~/Documents` may be synced by iCloud Drive ("Desktop & Documents Folders") on macOS, and
-`Documents` by OneDrive folder backup on Windows. RecAndCC checks `output_dir` locally (no network)
+Windows configurations without an explicit `output_dir` use a folder directly under the user profile to avoid
+OneDrive backup of Documents. Upgrades preserve the saved `output_dir` and existing
+files. To change that setting, use `output_dir = "~/Transcribes"` in `config.toml`.
+Changing the setting does not move past sessions.
+
+On macOS, iCloud Drive may sync Documents. RecAndCC checks `output_dir` locally (no network)
 while it runs: if it lies in iCloud Drive (including "Desktop & Documents"),
 `~/Library/CloudStorage` (OneDrive, Dropbox, Google Drive, Box), `~/Dropbox`, `~/Google Drive`,
 `~/OneDrive*`, `~/Box`, `~/Box Sync` (case-insensitive, also through symlinks),
