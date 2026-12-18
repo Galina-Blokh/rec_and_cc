@@ -101,6 +101,8 @@ scripts/review_lanes.sh /tmp/pr.diff security                # one lane
 On a Windows desktop, run `uv run python scripts/check_windows_ask.py` after changing the
 recording prompt or caption window lifecycle. It exercises 30 Tk prompt outcomes and checks
 caption visibility four times across two synthetic sessions. It opens no audio devices.
+The [Windows caption layout check](windows-caption-check.md) measures speaker placement
+and wrapping in both reading directions on a private desktop.
 
 ```bash
 uv run pytest                    # fast suite (~11 s): no models, no network; coverage report
