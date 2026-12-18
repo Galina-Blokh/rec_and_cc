@@ -293,6 +293,12 @@ It uses arrival time for invalid timestamps and can use recent frame positions
 when Windows flags a timestamp error. Fake-clock tests cover timestamp recovery,
 independent clock origins and audio arriving after previously emitted silence.
 
+Run `uv run pytest -m "slow or not slow" tests/test_windows_process_clock.py`
+for the device-free clock tests. They check transitions in synthetic audio at ±1%
+clock skew and the spectrum of a 523 Hz tone at ±200 ppm. These converter tests
+cannot verify a physical output switch or explain the
+[two-output VM result](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7836604234).
+
 ## Third-party licences (transcript export)
 
 The DOCX/PDF export (`recandcc export`, #4) adds these dependencies, all imported lazily:

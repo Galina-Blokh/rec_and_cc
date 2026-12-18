@@ -54,6 +54,7 @@ class WinProcessSource(AudioSource):
             "restarts": 0,
             "interruptions": 0,
             "discontinuities": 0,
+            "reanchors": 0,
             "invalid_timestamps": 0,
             "conversion_failures": 0,
         }
@@ -170,6 +171,7 @@ class WinProcessSource(AudioSource):
         finally:
             self._counts.update(
                 discontinuities=timeline.discontinuities,
+                reanchors=timeline.reanchors,
                 invalid_timestamps=timeline.invalid_timestamps,
             )
 
