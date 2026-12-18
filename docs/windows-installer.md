@@ -20,6 +20,17 @@ digest). Compile with a new, empty output directory:
 & $iscc "/O$output" "/DStage=$stage" "/DRevision=$commit" "/DProductVersion=$version" scripts/windows/recandcc.iss
 ```
 
+**File timestamps.** The recipe uses Inno Setup's [`notimestamp` flag](https://jrsoftware.org/inno-setup/documentation/topic_filessection.htm)
+for the preflight helper and payload. Setup omits the build machine's last-write times.
+Expect installation-time timestamps on extracted files. The bundled Python bytecode uses
+checked hashes, so Python validates source content independently of those timestamps.
+
+Set `RCC_TEST_ISCC` to the verified compiler's full path and run
+`uv run pytest -rs tests/test_windows_installer_recipe.py` on Windows. The digest test
+compiles an unsigned synthetic stage twice, shifting only the file times of the helper
+and staged inputs. It never runs those installers. This isolates timestamp variation.
+Different file contents, toolchains and signing can still produce different builds.
+
 **Install and repair.** Quit the tray and let any recording or transcription command
 finish. Running setup again repairs its tracked files. Setup refuses to install into
 an unrecognized nonempty directory or a location overlapping RecAndCC data. Its

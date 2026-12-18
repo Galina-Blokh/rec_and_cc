@@ -58,12 +58,12 @@ OutputBaseFilename=RecAndCC-{#ProductVersion}-x64-UNSIGNED-TEST-ONLY
 Name: "startup"; Description: "Launch RecAndCC when I sign in"; Flags: unchecked
 
 [Files]
-Source: "{#SourcePath}\check_install.py"; Flags: dontcopy
-Source: "{#Stage}\{#VersionDir}\*"; DestDir: "{app}\{#VersionDir}"; Flags: recursesubdirs ignoreversion
-Source: "{#Stage}\RecAndCC.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Stage}\rcc.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourcePath}\check_install.py"; Flags: dontcopy notimestamp
+Source: "{#Stage}\{#VersionDir}\*"; DestDir: "{app}\{#VersionDir}"; Flags: recursesubdirs ignoreversion notimestamp
+Source: "{#Stage}\RecAndCC.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp
+Source: "{#Stage}\rcc.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp
 ; Activate a revision only after every file it needs has been copied.
-Source: "{#Stage}\current.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\current.txt"; DestDir: "{app}"; Flags: ignoreversion notimestamp
 
 [Icons]
 Name: "{userprograms}\RecAndCC"; Filename: "{app}\RecAndCC.exe"; Parameters: "run"
