@@ -34,6 +34,21 @@ Application scope includes the whole process tree, including browser tabs and
 other executables it launches. A second call app can require a visible, recorded switch to system-wide output.
 Consented meetings, packaged attribution and physical output changes still need verification. The [Windows hardware results](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7421808851) describe the controlled tests.
 
+## Timing evidence
+
+On December 18, 2026, an offline Windows 11 guest tested `bbf2da4af6df` with two
+virtual outputs. All four measured intervals had 201 overlapping 160-frame packets
+and zero change in device position across all 200 adjacent pairs. Treating every
+repeated position as a gap can turn timestamp jitter into inserted silence or
+trimmed audio. The [converter](../ARCHITECTURE.md) uses a bounded timestamp check
+when the device counter stays fixed.
+
+The guest also failed the separate audio quality check. Minimum target and control
+band shares were 30.8458% and 39.8700% on the shared output, then 99.8924% and
+100.0000% after the target moved. All 128,000 incoming samples matched the output
+of the converter exactly. The timestamp change addresses a synthetic jitter case.
+The poor signal already present in the guest input remains unexplained.
+
 ## Sources
 
 - [Microsoft application loopback sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
