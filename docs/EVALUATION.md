@@ -485,6 +485,33 @@ responses. It did not test physical clicks, keyboard focus, display scaling, det
 A separate import check resolved `recandcc.ui.tray` inside the installed version directory.
 [Windows 11 in-place upgrade, 2026-12-18](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251)
 
+### Windows 11 clean install
+
+On December 18, 2026, a new standard user on Windows 11 Enterprise Evaluation x64 (build 26200)
+passed all 50 installer checks. The offline QEMU/KVM guest ran the unsigned builds
+`2b8e673514d2` and `1b0c729ca81d`. The installed CLI ran on both builds. With detection off,
+each native tray created its message window and exited on a stop message. This check did not confirm icon visibility
+or startup after signing in.
+
+| Operation | Result |
+|---|---|
+| Install and repair | A simulated busy mutex blocked upgrade. Repair restored a damaged CLI and kept login disabled after opt-out. |
+| Upgrade and rollback | The enabled Run command survived upgrade. The new runtime found a pending session in a Unicode path. Rollback selected the previous revision. |
+| Removal | Uninstall removed the owned Run command. After reinstall, removal with a damaged interpreter preserved a foreign Run command. A synthetic WAV and six test files survived. The configuration hash matched across every setup and uninstall. |
+
+The temporary test adapted the [Windows Server harness](https://github.com/Galina-Blokh/rec_and_cc/blob/8ad0211/scripts/windows/test_installed_runtime.ps1).
+It retained the profile's process PATH and checked it before and after installation. Neither
+Python nor uv resolved outside allowed WindowsApps aliases. It also disabled room listening
+and reported failed checks by label and line number. The host matched all 50 results and
+three wrapper records against the expected sequence.
+
+The session contained one second of silence. The test marked it transcribed after discovery,
+so it did not test inference after a graceful upgrade. It used silent setup and an ASCII
+installation path. The [test receipt](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7833765398)
+records the input hashes and limits. These builds predate #278. A comparison with `a39640e0c068`
+found only five `notimestamp` additions in the installer recipe and no changes in `ui/common.py`.
+For the packaging design and release constraints, see [ADR 0015](adr/0015-windows-runtime.md).
+
 ### Remaining hardware checks
 
 Pending checks include headset routing and endpoint changes, packaged-app microphone detection, speaker attribution on an external

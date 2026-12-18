@@ -6,8 +6,9 @@ tray. Terminal users can call `rcc.exe` by full path. Setup leaves the user's PA
 See the [native launchers](windows-launchers.md) and [preflight checks](windows-install-preflight.md)
 for the startup command and the directory checks used during installation. The
 [installer CI guide](windows-installer-ci.md) describes the Windows Server standard-user upgrade test.
-Release signatures and clean-machine acceptance are still tracked in
-[#210](https://github.com/Galina-Blokh/rec_and_cc/issues/210) and
+See the [clean Windows 11 installation results](EVALUATION.md#windows-11-clean-install) for
+the unsigned builds tested under [#210](https://github.com/Galina-Blokh/rec_and_cc/issues/210).
+Release signatures and Windows trust checks remain under
 [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 
 Build the portable runtime at `<stage>\v-<40-digit-commit>`. Put the compiled launchers

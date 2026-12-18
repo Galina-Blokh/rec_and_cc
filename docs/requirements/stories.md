@@ -608,8 +608,8 @@ correctly.*
 - **Given** an English or Russian line, **then** it is unchanged (`label<TAB>text`); macOS
   captions and the transcript files are unchanged.
 - **Given** a Hebrew line longer than the window, **then** it is wrapped at word boundaries
-  in logical order first and each piece is reordered on its own (label on the first line,
-  right-justified), so wrapped lines read in order; very long single words are hard-split.
+  in logical order first. Windows Tk lays out each piece independently. The right-aligned
+  label stays on the first line. Very long single words are hard-split.
 - **Open:** the automated speaker-edge check failed. An attended visual check on
   Windows hardware remains open (#5).
 
