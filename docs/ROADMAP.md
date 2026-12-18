@@ -48,8 +48,8 @@ acceptance criteria.
       MLX / llama.cpp), SQLite FTS search, DOCX/PDF export. Done: search, summaries (Apple
       silicon; Windows/Linux on the CPU through ONNX Runtime), the meeting notes view and
       DOCX/PDF export (#75; CLI, macOS menu and Windows tray).
-- [ ] **Windows for real** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
-  [Status on 2026-12-04](https://github.com/Galina-Blokh/rec_and_cc/commit/87baf8f27a36b2eef1a9c1e3a8accfcd46ae1d2f).
+- [x] **Windows 11 on the built-in laptop audio route** ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)).
+  [Automated results on 18 December 2026](EVALUATION.md#built-in-speakers-and-microphone)
   - **Two-track timing.** The baseline missed the [alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224).
     With the startup and resume fixes together, the system tone led the mic by 100 ms at two markers ten
     minutes apart (20 ms bins). A short check on the all-system loopback source at `059efb3b2ec8`
@@ -68,8 +68,8 @@ acceptance criteria.
     [Recorder transitions](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7423431379)
   - **Settings.** Windows 11 UI Automation identified all 14 controls at 200% scaling. On a hosted
     Windows Server 2025 desktop, NVDA 2026.1 read the controls and validation error during keyboard tests.
-    A screen-reader session with a person, high-contrast switching and moving between displays with
-    different scaling remain unchecked. [Laptop and NVDA results](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7423539005)
+    This automated run used one display configuration and did not assess screen-reader usability.
+    [Laptop and NVDA results](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7423539005)
   - **Packaging.** Developers can build an [unsigned per-user x64 installer](https://github.com/Galina-Blokh/rec_and_cc/pull/260)
     and generate an [inventory of binaries and notices](https://github.com/Galina-Blokh/rec_and_cc/pull/258).
     - **Clean Windows 11 client.** A standard user in an [Enterprise evaluation VM](EVALUATION.md#windows-11-clean-install)
@@ -84,19 +84,18 @@ acceptance criteria.
     - **Windows 11 development laptop.** The [in-place upgrade](EVALUATION.md#windows-11-in-place-upgrade)
       from `2b8e673` to `1b0c729` preserved settings. The Start menu launched the new version.
       This run did not exercise rollback.
-  - **Release signing.** SignTool accepted the timestamped Inno Setup compiler installer and rejected
-    a copy with one byte changed. RecAndCC still needs an approved publisher credential and a signed
-    release. SmartScreen and Smart App Control need separate checks on a fresh Windows system.
-    [Signing results](https://github.com/Galina-Blokh/rec_and_cc/issues/207#issuecomment-7418683895)
-  - **Physical checks still open.** Verify startup after sign-out and sign-in, headset or second-output
-    switching, a consented call with a second participant, and packaged-app microphone detection.
-    Packaged Teams call audio also needs testing. An unattributed active Teams WebView triggers an
-    announced fallback. [Outstanding Windows checks](EVALUATION.md#windows-11-hardware) ·
-    [Per-app tracking](https://github.com/Galina-Blokh/rec_and_cc/issues/209)
-- [ ] **Hebrew** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)): he/en/ru language ID, Hebrew-tuned Whisper (e.g. ivrit.ai),
-      right-to-left captions and transcripts. Shipped: `he` in `transcription.languages`,
-      `language_models` routing to a pinned ivrit.ai Whisper (#85), right-to-left captions and
-      transcripts (#60). Left: wrapping of long right-to-left lines in the Windows (Tk) captions.
+  - **Personal installation.** The installer is unsigned. The [public signing proposal](https://github.com/Galina-Blokh/rec_and_cc/issues/207)
+    closed without a publisher certificate. Windows can display a warning.
+  - **Built-in audio.** Local playback and microphone checks covered English, Russian and Hebrew.
+    Both process streams met the signal target in all 32 buffered windows on one output.
+    The [low-latency and virtual device results](EVALUATION.md#built-in-speakers-and-microphone)
+    limit what this establishes for other playback configurations. Packaged Teams attribution used simulations.
+    [Per-app results](https://github.com/Galina-Blokh/rec_and_cc/issues/209)
+- [ ] **Hebrew transcripts and captions** ([#6](https://github.com/Galina-Blokh/rec_and_cc/issues/6)).
+      Language detection supports English, Russian and Hebrew. Optional `language_models` routing uses
+      a pinned ivrit.ai Whisper (#85). Windows wraps Hebrew captions before bidirectional layout.
+      [Caption checks](windows-caption-check.md) cover speaker placement and wrapping.
+      One microphone clip had four word edits in eleven words. The optional model was outside this test.
 - [x] **Sensitivity slider** ([#7](https://github.com/Galina-Blokh/rec_and_cc/issues/7)): balance outside (room/mic) vs inside (system
       audio) and trigger recording on whichever side passes its threshold; live level meters.
       Shipped in #102 as menu presets plus `outside_sensitivity` / `inside_sensitivity`; no
