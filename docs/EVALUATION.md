@@ -476,7 +476,7 @@ contents or look for extra files. This run did not test rollback.
 The configuration hash and the launch-at-login command stayed unchanged.
 `rcc.exe autostart status` reported enabled. The Start menu shortcut launched one runtime
 from the new version directory. Startup logs confirmed Ask mode, room listening and Ctrl+Shift+R
-registration. Startup after signing out and back in remains untested.
+registration. This in-place upgrade run did not include signing out and back in.
 
 The installed Python ran the repository's `scripts/check_windows_ask.py` at `1b0c729ca81d`
 on a separate Windows desktop without user input. The Tk Ask dialog and caption window passed
