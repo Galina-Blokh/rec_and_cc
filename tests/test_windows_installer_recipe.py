@@ -3,7 +3,9 @@
 Stories: none.
 """
 
+import hashlib
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -40,6 +42,13 @@ def test_setup_requires_fresh_opt_in_to_register_login():
     ],
 )
 def test_recipe_requires_consistent_stage(tmp_path, case):
+    revision, stage = make_stage(tmp_path, case)
+    proc, outputs = compile_setup(stage, revision, tmp_path / "out", RECIPE)
+    assert (proc.returncode == 0) == (case == "valid"), proc.stdout + proc.stderr
+    assert len(outputs) == int(case == "valid")
+
+
+def make_stage(tmp_path, case):
     revision = {"bad-character": "z", "uppercase": "A"}.get(case, "a") * 40
     version = "v-" + revision
     stage = tmp_path / "stage"
@@ -51,7 +60,10 @@ def test_recipe_requires_consistent_stage(tmp_path, case):
         if case != name:
             (runtime / name).write_bytes(b"fixture")
     (stage / "current.txt").write_text("different" if case == "wrong-pointer" else version)
-    output = tmp_path / "out"
+    return revision, stage
+
+
+def compile_setup(stage, revision, output, recipe):
     output.mkdir()
     proc = subprocess.run(
         [
@@ -61,10 +73,57 @@ def test_recipe_requires_consistent_stage(tmp_path, case):
             f"/DRevision={revision}",
             "/DProductVersion=0.0.1",
             f"/O{output}",
-            RECIPE,
+            recipe,
         ],
         capture_output=True,
         timeout=60,
     )
-    assert (proc.returncode == 0) == (case == "valid"), proc.stdout + proc.stderr
-    assert len(list(output.glob("*.exe"))) == int(case == "valid")
+    return proc, list(output.glob("*.exe"))
+
+
+def test_all_installer_inputs_omit_source_timestamps():
+    files = RECIPE.read_text(encoding="utf-8").split("[Files]")[1].split("[Icons]")[0]
+    entries = [
+        s.strip() for s in files.splitlines() if s.strip() and not s.lstrip().startswith(";")
+    ]
+    assert len(entries) == 5
+    for entry in entries:
+        assert entry.startswith('Source: "')
+        source = entry.split('"')[1]
+        flags = set(entry.split("Flags:")[1].split())
+        expected = {
+            "notimestamp",
+            "dontcopy" if source.endswith("check_install.py") else "ignoreversion",
+        }
+        if source.endswith("*"):
+            expected.add("recursesubdirs")
+        assert flags == expected, source
+
+
+@pytest.mark.skipif(not ISCC, reason="set RCC_TEST_ISCC to the verified Inno 7 compiler")
+def test_setup_digest_ignores_last_write_times(tmp_path):
+    revision, stage = make_stage(tmp_path, "valid")
+    nested = stage / f"v-{revision}" / "Lib" / "fixture.py"
+    nested.parent.mkdir()
+    nested.write_bytes(b"pass")
+    recipe = Path(shutil.copy2(RECIPE, tmp_path))
+    helper = Path(shutil.copy2(RECIPE.with_name("check_install.py"), tmp_path))
+    inputs = [helper, recipe, *(f for f in stage.rglob("*") if f.is_file())]
+
+    def compile_digest(name):
+        proc, outputs = compile_setup(stage, revision, tmp_path / name, recipe)
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        (exe,) = outputs
+        return hashlib.sha256(exe.read_bytes()).digest()
+
+    before = {f: hashlib.sha256(f.read_bytes()).digest() for f in inputs}
+    baseline = compile_digest("baseline")
+    for path in inputs:
+        if path == recipe:
+            continue
+        stat = path.stat()
+        shifted = stat.st_mtime_ns - 2 * 86400 * 10**9
+        os.utime(path, ns=(stat.st_atime_ns, shifted))
+        assert path.stat().st_mtime_ns == shifted
+    assert {f: hashlib.sha256(f.read_bytes()).digest() for f in inputs} == before
+    assert compile_digest("shifted") == baseline
