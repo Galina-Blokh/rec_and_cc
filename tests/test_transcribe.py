@@ -423,6 +423,44 @@ def test_session_without_tracks_writes_empty_transcript(tmp_path):
     assert t._model is None  # nothing to do -> model never loaded
 
 
+@pytest.mark.parametrize("source", ["retained_one", "retained_none", "no_tracks"])
+def test_retranscription_preserves_outputs_without_complete_audio(tmp_path, source):
+    tracks = {Track.ME: "me.wav", Track.OTHERS: "others.wav"} if source != "no_tracks" else {}
+    session = make_session(tmp_path, tracks)
+    session.transcribed = True
+    session.save()
+    if source == "retained_one":
+        sf.write(tmp_path / "me.wav", np.zeros(SAMPLE_RATE), SAMPLE_RATE)
+    for ext in ("md", "json", "srt"):
+        (tmp_path / f"transcript.{ext}").write_bytes(b"original")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
+    t = Transcriber(TranscriptionConfig(model="never-loaded", keep_audio=False))
+    try:
+        with pytest.raises(FileNotFoundError, match="source audio"):
+            t.transcribe_session(SessionInfo.load(tmp_path))
+        assert t._model is None
+        assert all(p.read_bytes() == content for p, content in before.items())
+    finally:
+        t.close()
+
+
+def test_cli_retention_does_not_erase_an_existing_transcript(tmp_path, monkeypatch, capsys):
+    from argparse import Namespace
+
+    from recandcc import cli
+    from recandcc.config import Config
+
+    make_session(tmp_path, {Track.ME: "me.wav"})  # metadata can lag the output write
+    output = tmp_path / "transcript.json"
+    output.write_bytes(b"[]")
+    monkeypatch.setattr(cli, "load_config", Config)
+    monkeypatch.setattr(cli, "setup_logging", lambda **kwargs: None)
+    assert cli.cmd_transcribe(Namespace(session_dir=tmp_path)) == 1
+    assert output.read_bytes() == b"[]"
+    error = capsys.readouterr().err
+    assert "source audio" in error and str(tmp_path) not in error
+
+
 def test_auto_parallelism():
     assert auto_parallelism(0, 18) == (4, 4)
     assert auto_parallelism(0, 4) == (1, 4)
