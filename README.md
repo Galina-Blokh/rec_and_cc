@@ -265,13 +265,14 @@ Global registration and recording start/stop were verified on Windows 11 in [#5]
    microphone counts as a call; a browser that uses the microphone (Google Meet) counts as a
    call too.
 3. When an app has been active for 3 s, recording **starts**. In Auto mode that's all. In
-   Ask mode a pop-up also asks whether to keep the recording, so no audio is lost while you
-   decide or if you're away from the screen:
-   - **Keep**: keep recording this session (also the default if you don't answer in 30 s;
-     set `ask_timeout_action = "ignore"` to discard unanswered recordings instead).
-   - **Discard**: stop and delete the recording, and don't ask again until this app's audio
-     stops.
-   - **Always**: keep it, and record this app automatically from now on (saved to settings).
+   Ask mode, recording starts before you answer **Keep it?**
+   - **Keep** continues recording. If you don't answer within 30 seconds, the default is
+     to keep the session. Set `ask_timeout_action = "ignore"` to discard it instead.
+   - **Discard** stops capture and starts deleting the session in the background,
+     including audio already written. If a file is still in use, RecAndCC warns you
+     and retries deletion at the next launch. The prompt won't reappear until that
+     app's audio stops. Using **Stop** instead keeps the recording.
+   - **Always** keeps the session and sets that app to Auto for future recordings.
 4. Recording stops when the app stops doing audio: after 8 s for videos, 20 s for calls
    (calls have natural pauses). It also stops after 30 s of silence for videos (e.g. a
    paused tab), 3 minutes for calls. The transcript has been built while recording (see
