@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,12 +64,14 @@ def make_stage(tmp_path, case):
     return revision, stage
 
 
-def compile_setup(stage, revision, output, recipe):
+def compile_setup(stage, revision, output, recipe, *options):
     output.mkdir()
     proc = subprocess.run(
         [
             ISCC,
             "/Q",
+            "--no-ide-signtools",
+            *options,
             f"/DStage={stage}",
             f"/DRevision={revision}",
             "/DProductVersion=0.0.1",
@@ -81,8 +84,49 @@ def compile_setup(stage, revision, output, recipe):
     return proc, list(output.glob("*.exe"))
 
 
+@pytest.mark.skipif(not ISCC, reason="set RCC_TEST_ISCC to the verified Inno 7 compiler")
+def test_release_signing_is_opt_in_and_fails_closed(tmp_path):
+    revision, stage = make_stage(tmp_path, "valid")
+    marker = tmp_path / "called"
+    # The fake signer can only mark an invocation and fail. No signing store or network.
+    tool = tmp_path / "reject signing.py"
+    tool.write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "assert Path(sys.argv[1]).read_bytes()[:2] == b'MZ'\n"
+        "Path(__file__).with_name('called').write_text('called')\n"
+        "sys.exit(17)\n"
+    )
+    command = f"--signtool=RecAndCCRelease=$q{sys.executable}$q -I $q{tool}$q $f"
+    proc, files = compile_setup(stage, revision, tmp_path / "normal", RECIPE, command)
+    assert proc.returncode == 0 and not marker.exists(), proc.stdout + proc.stderr
+    assert [f.name for f in files] == ["RecAndCC-0.0.1-x64-UNSIGNED-TEST-ONLY.exe"]
+
+    proc, files = compile_setup(
+        stage, revision, tmp_path / "zero", RECIPE, "/DRCCRelease=0", command
+    )
+    assert proc.returncode != 0 and not marker.exists() and not files
+    assert b"RCCRelease=1" in (proc.stdout + proc.stderr)
+
+    release = "/DRCCRelease=1"
+    proc, files = compile_setup(stage, revision, tmp_path / "missing", RECIPE, release)
+    assert proc.returncode != 0 and not files
+    assert b"signtool" in (proc.stdout + proc.stderr).lower()
+
+    # Use an already signed fixture for the two launcher slots. It is never run.
+    for filename in ("RecAndCC.exe", "rcc.exe"):
+        shutil.copyfile(ISCC, stage / filename)
+    proc, files = compile_setup(stage, revision, tmp_path / "reject", RECIPE, release, command)
+    assert proc.returncode != 0 and marker.exists(), proc.stdout + proc.stderr
+    assert not files
+
+
 def test_all_installer_inputs_omit_source_timestamps():
-    files = RECIPE.read_text(encoding="utf-8").split("[Files]")[1].split("[Icons]")[0]
+    recipe = RECIPE.read_text(encoding="utf-8")
+    release, normal = recipe.split("#ifdef RCCRelease")[1].split("#else", 1)
+    assert '#define LauncherFlags "signcheck"' in release.splitlines()
+    assert '#define LauncherFlags ""' in normal.split("#endif")[0].splitlines()
+    files = recipe.split("[Files]")[1].split("[Icons]")[0]
     entries = [
         s.strip() for s in files.splitlines() if s.strip() and not s.lstrip().startswith(";")
     ]
@@ -97,6 +141,8 @@ def test_all_installer_inputs_omit_source_timestamps():
         }
         if source.endswith("*"):
             expected.add("recursesubdirs")
+        if source.endswith(".exe"):
+            expected.add("{#LauncherFlags}")
         assert flags == expected, source
 
 

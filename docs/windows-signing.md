@@ -4,7 +4,66 @@ Windows releases need an owner-approved Authenticode identity. The verification 
 below checks a signed release file and prints a JSON receipt. RecAndCC never invokes it.
 Public signing and clean-system acceptance are tracked in [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 
-Use a clean release workspace and a fresh 64-bit PowerShell session. Keep
+## Building a release candidate
+
+Use a protected tag and a clean, reviewer-approved Windows signing host. Keep the
+[unsigned test build](windows-installer.md) and PR jobs separate. They have no access to
+the signing tool or its credentials. See the
+[packaging decision](adr/0011-stack-and-packaging-after-v0-1.md) and the
+[Windows acceptance checklist](https://github.com/Galina-Blokh/rec_and_cc/issues/5).
+
+1. Match the checkout to the approved tag. Record the commit and the
+   [unsigned inventory](windows-payload-inventory.md). Check each dependency against
+   the approved vendor policy. Stop on any unclassified or changed binary.
+2. Sign both owned launchers and any individually approved unsigned dependencies
+   in a separate stage. Preserve vendor signatures. Verify all staged binaries as
+   described below and reconcile a fresh inventory with the receipts.
+3. From 64-bit PowerShell 7 (`pwsh`), compile with the pinned Inno Setup 7.1.1 compiler and the approved host's signing
+   wrapper. Use a new empty output directory. Supply the absolute path of the pinned
+   wrapper executable from trusted host configuration outside the checkout.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -lt 7 -or ![Environment]::Is64BitProcess) {
+    throw 'Use 64-bit PowerShell 7'
+}
+foreach ($dir in @($stage, $output)) {
+    if (!$dir -or ![IO.Path]::IsPathFullyQualified($dir) -or
+        !(Test-Path -LiteralPath $dir -PathType Container)) { throw 'Invalid release directory' }
+}
+if (Get-ChildItem -LiteralPath $output -Force) { throw 'Expected an empty output directory' }
+foreach ($tool in @($wrapper, $iscc)) {
+    if (!$tool -or $tool -match '[$"]' -or ![IO.Path]::IsPathFullyQualified($tool) -or
+        !(Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'Invalid release tool path' }
+}
+$signer = '--signtool=RecAndCCRelease=$q' + $wrapper + '$q $f'
+& $iscc --no-ide-signtools $signer /DRCCRelease=1 "/O$output" `
+    "/DStage=$stage" "/DRevision=$commit" "/DProductVersion=$version" scripts/windows/recandcc.iss
+if ($LASTEXITCODE) { throw 'Release compilation failed' }
+```
+
+Test the guard with a relative wrapper path in a disposable shell. It must stop with
+`Invalid release tool path` before invoking the compiler.
+
+The [compiler](https://jrsoftware.org/inno-setup/documentation/topic_setup_signtool.htm)
+calls the named wrapper for the generated uninstaller and Setup. The wrapper must
+restrict requests to this approved build, record the input SHA-256 before each call,
+request SHA-256 signing and an RFC 3161 SHA-256 timestamp, verify the resulting file
+and retain its JSON receipt alongside the input digest. Return a failure on any error.
+Use short-lived credentials limited to the approved signing profile or an attended
+hardware token. Keep credentials out of compiler arguments and logs.
+
+The recipe uses `signcheck` on the launchers. The pre-build inventory review and
+receipt checks enforce vendor policy. Inno copies the runtime tree without checking
+or changing individual dependency signatures.
+Compiler success alone cannot establish publisher identity. Reject signing overrides
+such as `--no-signing` and `--no-signcheck` on the release host. Keep the
+`CANDIDATE` output private until its signed hash matches the final receipt and the
+clean-client checks pass. Only then publish the signed installer and its SHA-256.
+
+## Verifying each file
+
+Use a clean release workspace and a fresh 64-bit PowerShell 7 (`pwsh`) session. Keep
 `scripts/windows/EmbeddedSignature.cs` beside `verify_signature.ps1` in the same
 trusted checkout. PowerShell compiles the helper with `Add-Type` during verification.
 Obtain Microsoft's x64 SignTool from the
@@ -51,8 +110,17 @@ with the tag, signing approval and timestamp information. Publish the signed ins
 Check a disposable modified copy fails. Verify both the installed files and installer on a
 fresh Windows system, with SmartScreen and Smart App Control On assessed separately.
 
-Microsoft Artifact Signing uses managed hardware and short-lived certificates. A hardware
-token keeps the private key in the owner's possession and needs an attended signing host.
+## Choosing the publisher
+
+The publisher is the name Windows will show to people installing the app. Verify that
+the owner wants that name public before enrolling. Check current prices and eligibility
+before purchasing. The following comparison is for planning only.
+
+| Option | Eligibility and operation | Budget basis |
+|---|---|---|
+| Microsoft Artifact Signing | [Public Trust eligibility](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) depends on the organization's country. Individuals must be in the US or Canada. Managed hardware and short-lived certificates support an automated signing host. | [Azure pricing](https://azure.microsoft.com/en-us/pricing/details/artifact-signing/) includes 5,000 signatures per month on Basic. Compare the regional monthly quote and overage rate with the number of files signed per release. |
+| Hardware token | The issuer validates the individual or organization. The owner keeps the token and attends signing on a dedicated host. | [SSL.com](https://www.ssl.com/products/software-integrity/signing-service/) lists a one-year individual or organization certificate at USD 129 plus a USD 249 token. Confirm validation, shipping and renewal charges with the issuer. |
+
 The owner chooses the provider, confirms eligibility and pricing, and approves the vendor
 binary policy before a public release. Limit signing to protected release tags and a
 reviewer-approved environment. PR jobs have no signing permission. Rotate identity records
