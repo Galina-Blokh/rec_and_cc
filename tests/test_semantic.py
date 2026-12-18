@@ -1727,7 +1727,10 @@ def test_reload_without_a_semantic_change_does_not_sync(tmp_path, monkeypatch):
     assert synced == [] and ctrl.cfg.hotkey == "<ctrl>+<alt>+x"
 
 
-def test_pause_before_the_last_block_does_not_reopen_past_the_end(model_dir, monkeypatch):
+@pytest.mark.parametrize(("pause_at", "expected_offsets"), [(2, [0, 2 << 20]), (3, [0])])
+def test_pause_before_the_last_block_does_not_reopen_past_the_end(
+    model_dir, monkeypatch, pause_at, expected_offsets
+):
     """Regression (audit of #87): ``Range: bytes=<size>-`` got a 416, the complete download
     was deleted and backed off for 10 minutes."""
     import urllib.error
@@ -1743,18 +1746,33 @@ def test_pause_before_the_last_block_does_not_reopen_past_the_end(model_dir, mon
         return _Resp(data[offset:], status, rng)
 
     monkeypatch.setattr(semantic, "_open", fake_open)
-    monkeypatch.setattr(semantic, "REOPEN_AFTER_PAUSE_S", 0.01)
-    polls = [0]
+    # A real clock tick on Windows can exceed the old 10 ms test threshold.
+    now = 100.0
+    readings = []
+    polls = 0
+    after_pause = 0
+
+    def monotonic():
+        readings.append(now)
+        return now
 
     def wait():
-        polls[0] += 1
-        if polls[0] == 3:  # a recording starts right before the last block is written
-            time.sleep(0.02)
+        nonlocal polls, now, after_pause
+        polls += 1
+        if polls == pause_at:
+            after_pause = len(readings)
+            now += semantic.REOPEN_AFTER_PAUSE_S + 1
         return True
 
+    clock = SimpleNamespace(
+        monotonic=monotonic, sleep=lambda _: pytest.fail("unexpected lock wait")
+    )
+    monkeypatch.setattr(semantic, "time", clock)
     path = semantic.model_path(_fake_model(data), wait=wait)
     assert path is not None and path.read_bytes() == data
-    assert semantic._last_failure == 0.0 and offsets == [0]
+    assert polls == 3 and 0 < after_pause < len(readings)
+    assert readings[after_pause] - readings[after_pause - 1] >= semantic.REOPEN_AFTER_PAUSE_S
+    assert semantic._last_failure == 0.0 and offsets == expected_offsets
 
 
 def test_embedding_cannot_store_text_of_a_session_another_process_drops(tmp_path, out):
