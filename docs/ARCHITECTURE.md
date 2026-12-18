@@ -392,6 +392,15 @@ advances even when idle silence already covers the entire packet. This discards
 overlapping late audio instead of shifting it later. A gap in device positions,
 an adjacent timestamp jump over 25 ms or an idle fill resets the clock correction.
 
+Some Windows process-loopback clients report an unchanged device position. For a
+counter that has never moved since the format started, two equally sized packets
+can use their native timestamps to establish continuity. Both timestamps must be
+valid and the second must land within half a packet of the expected time, capped
+at 5 ms. This lets the converter absorb small timestamp jitter. It can also smooth
+over an unflagged gap below that bound. A discontinuity flag, an idle fill or a
+format change still breaks continuity. Once the counter advances, the normal
+device-position rule applies for the rest of that stream.
+
 For continuous packets the converter averages the difference between native packet
 start and output position over at least four packets and 0.5 seconds. It ignores
 the first 3 ms of error and gradually changes the existing resampler's rate by

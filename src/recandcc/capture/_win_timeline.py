@@ -101,6 +101,8 @@ class PcmTimeline:
         self._resampler: StreamResampler | None = None
         self._next_device: int | None = None
         self._next_at: float | None = None
+        self._fixed_position: int | None = None
+        self._previous_trusted = False
         self._idle_padded = False
 
     def begin(self, fmt: PcmFormat):
@@ -109,6 +111,8 @@ class PcmTimeline:
         self._fmt = fmt
         self._resampler = StreamResampler(fmt.rate, SAMPLE_RATE)
         self._next_device = self._next_at = None
+        self._fixed_position = None
+        self._previous_trusted = False
         self._offset = None
 
     def _at(self, packet, duration):
@@ -160,13 +164,29 @@ class PcmTimeline:
                 predicted = self._next_at + skipped / fmt.rate
                 if -0.025 <= packet.arrived - predicted <= max(1.0, duration * 2):
                     start = predicted
+        # Some process-loopback clients report one position for the entire stream.
+        # Only bridge equal-sized packets with two trusted QPC stamps. Once the
+        # counter moves, never reinterpret a repeated position as continuity.
+        if self._next_device is None:
+            self._fixed_position = packet.device_position
+        elif self._fixed_position != packet.device_position:
+            self._fixed_position = None
+        fixed_continuation = (
+            self._fixed_position is not None
+            and self._next_device == packet.device_position + packet.frames
+            and trusted
+            and self._previous_trusted
+            and self._next_at is not None
+            and abs(start - self._next_at) < min(0.005, duration / 2)
+        )
         continuation = (
             not self._idle_padded
             and not discontinuity
-            and self._next_device == packet.device_position
+            and (self._next_device == packet.device_position or fixed_continuation)
             and self._next_at is not None
             and abs(start - self._next_at) <= _MAX_ADJACENT_S
         )
+        self._previous_trusted = trusted
         self._next_at = start + duration
         self._next_device = packet.device_position + packet.frames
         self._idle_padded = False

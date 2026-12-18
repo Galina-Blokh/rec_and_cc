@@ -3,6 +3,8 @@
 Stories: US-08.
 """
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -124,10 +126,55 @@ def test_empty_silent_and_single_frame_packets_keep_fractional_progress():
     assert not np.concatenate(blocks).any()
 
 
+def test_fixed_device_position_ignores_balanced_timestamp_jitter():
+    blocks = []
+    timeline = PcmTimeline(10, blocks.append, lambda: 0.0)
+    timeline.begin(PRIMARY)
+    for i in range(300):
+        p = packet(i, offset=0.002 * (-1) ** i)
+        timeline.append(replace(p, device_position=1234))
+    expected = np.tile(np.repeat([0.25, 0.5], 160), 150)
+    np.testing.assert_array_equal(np.concatenate(blocks), np.pad(expected, (32, 0)))
+
+
+@pytest.mark.parametrize(
+    "case", ["gap", "duplicate", "flag", "invalid", "previous_invalid", "moving", "size"]
+)
+def test_fixed_position_requires_corroborating_timestamps(case):
+    blocks = []
+    timeline = PcmTimeline(10, blocks.append, lambda: 0.0)
+    timeline.begin(PRIMARY)
+    timeline.append(packet(0))
+    position = 160 if case == "moving" else 0
+    prev = replace(packet(1), device_position=position)
+    if case == "previous_invalid":
+        prev = replace(prev, flags=TIMESTAMP_ERROR, arrived=10.02)
+    timeline.append(prev)
+    if case == "duplicate":
+        timeline.append(prev)
+        assert timeline.emitted == 320
+        return
+    offset = 0.01 if case == "gap" else 0.002
+    p = replace(packet(2, offset=offset), device_position=position)
+    if case == "flag":
+        p = replace(p, flags=DATA_DISCONTINUITY)
+    elif case == "invalid":
+        p = replace(p, flags=TIMESTAMP_ERROR, arrived=10.032)
+    elif case == "size":
+        p = replace(p, frames=120, pcm=p.pcm[:240])
+    timeline.append(p)
+    expected_gap = round(offset * SAMPLE_RATE)
+    signal = np.concatenate(blocks)
+    assert len(signal) == 320 + expected_gap + p.frames
+    assert not signal[320 : 320 + expected_gap].any()
+    assert (signal[-p.frames :] == 0.25).all()
+
+
 @pytest.mark.slow
+@pytest.mark.parametrize("fixed", [False, True], ids=["advancing", "fixed"])
 @pytest.mark.parametrize("ppm", [-200, 200])
 @pytest.mark.parametrize("fmt", [PRIMARY, COMPATIBLE])
-def test_continuous_tone_quality_during_drift_correction(ppm, fmt):
+def test_continuous_tone_quality_during_drift_correction(ppm, fmt, fixed):
     blocks = []
     timeline = PcmTimeline(10, blocks.append, lambda: 0.0)
     timeline.begin(fmt)
@@ -135,7 +182,8 @@ def test_continuous_tone_quality_during_drift_correction(ppm, fmt):
     waveform = np.repeat((np.sin(phases) * 8000).astype("<i2"), fmt.channels).reshape(100, -1)
     step = 0.01 * (1 + ppm / 1e6)
     for i in range(14000):
-        timeline.append(packet(i, step, fmt, pcm=waveform[i % 100].tobytes()))
+        p = packet(i, step, fmt, pcm=waveform[i % 100].tobytes())
+        timeline.append(replace(p, device_position=0) if fixed else p)
     audio = np.concatenate(blocks)
     assert abs(len(audio) / SAMPLE_RATE - 14000 * step) < 0.005
     assert timeline.reanchors == timeline.discontinuities == 0
