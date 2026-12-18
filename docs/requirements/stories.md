@@ -77,13 +77,19 @@ while I decide.*
 
 - **Given** Ask mode, **when** an app becomes active, **then** recording starts immediately
   and a "Keep it?" prompt appears.
-- **When** I click **Keep**, **then** the session continues; **Discard** stops and deletes
-  it and doesn't ask again until that app's audio stops; **Always** keeps it and sets that
+- **When** I click **Keep**, **then** the session continues. **Always** also sets that
   app to Auto in the settings.
+- **When** I click **Discard**, **then** capture stops and RecAndCC starts deleting the
+  session, including audio already written. It suppresses the prompt until the app's
+  audio stops. Files still in use can remain marked for deletion until the next launch.
+- **Planned in [#299](https://github.com/Galina-Blokh/rec_and_cc/issues/299)** — delete
+  each file as soon as it is released, retry locked files without restarting, and
+  prevent late transcription work from recreating the session. A delayed retry must
+  leave a newer session intact even if it reuses the same folder name.
 - **Given** no answer within 30 s, **then** the recording is kept (or discarded when
   `ask_timeout_action = "ignore"`).
-- **Given** the audio ends or I stop manually before answering, **then** the recording is
-  kept.
+- **When** the audio ends before I answer, **then** the timeout policy applies.
+  If I stop manually while the prompt is open, the recording is kept.
 - **When** a Windows Ask prompt is answered, expires or is superseded, **then** its dialog
   closes and the tray withdraws its active Ask notification while preserving any newer notice.
 

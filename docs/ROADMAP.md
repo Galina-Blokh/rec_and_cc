@@ -22,6 +22,11 @@
 Each item is tracked as a GitHub issue (label `future work`) with a design proposal and
 acceptance criteria.
 
+- [ ] **Delete rejected recordings immediately** ([#299](https://github.com/Galina-Blokh/rec_and_cc/issues/299), US-03).
+      When you click **Discard**, remove files already written as soon as the recorder
+      releases them. If another process locks a file, retry while RecAndCC is running
+      so cleanup can finish without a restart. Use synthetic sessions to verify that
+      late writes cannot recreate deleted files and retries leave newer recordings intact.
 - [ ] **Speaker names & many speakers** ([#1](https://github.com/Galina-Blokh/rec_and_cc/issues/1)): Shipped: naming
       `Speaker N` and recognising the voice later (local voice profiles, "Name speakers" and
       "Forget voices" in the macOS menu, #62, #76, #81), names from Zoom/Teams participant lists
