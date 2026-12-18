@@ -43,6 +43,46 @@ def clock_offset() -> float:
     return offset
 
 
+# Only tune continuous process audio. A large adjacent jump still indicates a gap.
+_MAX_ADJACENT_S = 0.025
+_MAX_DRIFT_S = 0.250
+_WINDOW_S = 0.5
+_MIN_PACKETS = 4
+_DEADBAND_S = 0.003
+_MAX_RATE = 0.02
+_SLEW_PER_S = 0.004
+
+
+class _ClockCorrection:
+    """Track accumulated placement error, not jitter between individual packets."""
+
+    def __init__(self):
+        self.rate = 0.0
+        self.clear_window()
+
+    def clear_window(self):
+        self._duration = self._error = 0.0
+        self._packets = 0
+
+    def observe(self, error_s: float, duration: float):
+        if duration <= 0:
+            return
+        self._duration += duration
+        self._error += error_s * duration
+        self._packets += 1
+        if self._duration < _WINDOW_S or self._packets < _MIN_PACKETS:
+            return
+
+        # Ignore rounding and small clock jitter. Aim to recover the remaining
+        # error over one second, limiting both pitch change and its rate of change.
+        mean = self._error / self._duration
+        goal = mean - min(_DEADBAND_S, max(-_DEADBAND_S, mean))
+        limit = _SLEW_PER_S * self._duration
+        change = min(limit, max(-limit, goal - self.rate))
+        self.rate = min(_MAX_RATE, max(-_MAX_RATE, self.rate + change))
+        self.clear_window()
+
+
 class PcmTimeline:
     """Called only on the converter thread. Emit float32 and bounded blocks of silence."""
 
@@ -52,6 +92,9 @@ class PcmTimeline:
         self.sample_offset = sample_offset
         self.emitted = 0
         self.discontinuities = 0
+        self.reanchors = 0
+        self._cursor = 0
+        self._clock = _ClockCorrection()
         self.invalid_timestamps = 0
         self._offset = None
         self._fmt: PcmFormat | None = None
@@ -61,6 +104,8 @@ class PcmTimeline:
         self._idle_padded = False
 
     def begin(self, fmt: PcmFormat):
+        self._clock = _ClockCorrection()
+        self._cursor = self.emitted
         self._fmt = fmt
         self._resampler = StreamResampler(fmt.rate, SAMPLE_RATE)
         self._next_device = self._next_at = None
@@ -76,10 +121,10 @@ class PcmTimeline:
                         break
                 start = packet.qpc_100ns / 10_000_000 + self._offset
                 if -0.025 <= packet.arrived - start <= max(1.0, duration * 2):
-                    return start
+                    return start, True
                 self._offset = None
         self.invalid_timestamps += 1
-        return packet.arrived - duration
+        return packet.arrived - duration, False
 
     def _pad(self, target):
         while self.emitted < target:
@@ -103,7 +148,7 @@ class PcmTimeline:
             self.discontinuities += 1
             self._offset = None
         duration = packet.frames / fmt.rate
-        start = self._at(packet, duration)
+        start, trusted = self._at(packet, duration)
         if (
             packet.flags & TIMESTAMP_ERROR
             and not self._idle_padded
@@ -120,20 +165,44 @@ class PcmTimeline:
             and not discontinuity
             and self._next_device == packet.device_position
             and self._next_at is not None
-            and abs(start - self._next_at) <= 0.025
+            and abs(start - self._next_at) <= _MAX_ADJACENT_S
         )
         self._next_at = start + duration
         self._next_device = packet.device_position + packet.frames
         self._idle_padded = False
-        target = self.emitted if continuation else round((start - self.origin) * SAMPLE_RATE)
-        if discontinuity:
+        absolute = round((start - self.origin) * SAMPLE_RATE)
+        error_s = (absolute - self._cursor) / SAMPLE_RATE
+        # Only a continuous run can accumulate drift. Ordinary gaps and native
+        # discontinuities already start on an absolute timestamp.
+        reanchor = continuation and trusted and abs(error_s) > _MAX_DRIFT_S
+        if reanchor:
+            self.reanchors += 1
+        if discontinuity or reanchor:
             self._resampler = StreamResampler(fmt.rate, SAMPLE_RATE)
+        if not continuation or reanchor:
+            self._cursor = absolute
+            self._clock = _ClockCorrection()
+        elif trusted:
+            self._clock.observe(error_s, duration)
+        else:
+            # Keep the current ratio. Arrival and predicted device times cannot
+            # establish drift between the native clock and the output stream.
+            self._clock.clear_window()
+
+        # One interpolation stage. Keep its fractional phase across rate changes,
+        # even if a nominally 16 kHz stream returns to its original rate.
+        if self._clock.rate:
+            self._resampler.passthrough = False
+        self._resampler.step = fmt.rate / (SAMPLE_RATE * (1 + self._clock.rate))
         if packet.pcm is None:
             mono = np.zeros(packet.frames, dtype=np.float32)
         else:
             pcm = np.frombuffer(packet.pcm, dtype="<i2").reshape(-1, fmt.channels)
             mono = pcm.mean(axis=1, dtype=np.float32) / 32768.0
         out = self._resampler.process(mono)
+        # Advance even across multiple packets covered by committed idle silence.
+        target = self._cursor
+        self._cursor += out.size
         self._pad(target)
         out = out[max(0, self.emitted - target) :]
         if out.size:

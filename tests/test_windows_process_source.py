@@ -235,5 +235,6 @@ def test_reacquire_only_the_verified_replacement(monkeypatch):
     stats = source.diagnostics()
     assert stats["restarts"] == stats["interruptions"] == 1
     assert stats["invalid_timestamps"] == 2
+    assert stats["reanchors"] == 0
     samples = sum(block.size for block in waves.queue)
     assert abs(samples - round((source._stopped_at - source.timeline_start) * 16000)) <= 160

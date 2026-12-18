@@ -53,6 +53,9 @@ All notable changes to RecAndCC are documented here. The format is based on
 
 ### Fixed
 
+- Windows per-app audio now adjusts gradually for sustained clock drift. Late
+  packets that overlap silence already written to the track lose the overlapping
+  samples, keeping the remaining audio in sync (#283).
 - The unsigned Windows installer no longer embeds build-machine file timestamps
   that changed the installer hash for identical input files (#278, part of #210).
 - On Windows, stopping or discarding a recording closes its captions and retires the

@@ -387,6 +387,24 @@ keeps its PCM even if it overlaps silence that was already delivered. The
 `recandcc.capture.system_win` logger at DEBUG records the resumed packet's target,
 placement, inserted frames, overlap and native status on the resampling worker.
 
+**Windows per-app timing.** On the converter thread, the next sample position
+advances even when idle silence already covers the entire packet. This discards
+overlapping late audio instead of shifting it later. A gap in device positions,
+an adjacent timestamp jump over 25 ms or an idle fill resets the clock correction.
+
+For continuous packets the converter averages the difference between native packet
+start and output position over at least four packets and 0.5 seconds. It ignores
+the first 3 ms of error and gradually changes the existing resampler's rate by
+up to 0.4 percentage points per second, within ±2%. This can slightly change pitch.
+The 16 kHz path uses linear interpolation without an additional anti-alias filter.
+After a rate adjustment it keeps interpolating at the nominal rate to retain
+fractional phase until the resampler is reset or restarted.
+Invalid timestamps clear the current average and hold the last rate during continuous
+capture. Frequent invalid timestamps can prevent updates. If a valid timestamp
+diverges from the continuous output cursor by more than 250 ms, the converter starts
+from the timestamp again. This may trim audio or insert silence. The `reanchors`
+diagnostic counts these corrections separately from native discontinuities.
+
 ### Speaker diarization: `Others` → `Speaker 1`, `Speaker 2`, …
 The system-audio track mixes everyone else on the call. Only the **final** transcript splits
 it, and `Me` is never touched (`diarize.py`), except in a room session, where the `Me`
