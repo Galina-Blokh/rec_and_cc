@@ -52,13 +52,48 @@ def test_ltr_text_is_not_reordered_by_a_language_that_is_not_rtl():
 def test_rtl_line_puts_label_on_the_right_after_the_visual_text():
     line = CaptionLine(0.0, "Me", f"{SHALOM} world {OLAM}", "he")
     parts = tk_parts(line)
-    assert parts == [(f"{rev(OLAM)} world {rev(SHALOM)}", False), ("  Me", True)]
+    assert parts == [(f"\u202b{line.text}\u202c", False), ("  Me", True)]
 
 
 def test_rtl_detected_from_text_without_language():
     parts = tk_parts(CaptionLine(0.0, "Others", f"{SHALOM} {OLAM}", ""))
     assert parts[-1] == ("  Others", True)
-    assert parts[0][0] == f"{rev(OLAM)} {rev(SHALOM)}"
+    assert parts[0][0] == f"\u202b{SHALOM} {OLAM}\u202c"
+
+
+def test_language_fallback_uses_the_first_strong_character():
+    def render(body):
+        return tk_parts(CaptionLine(0, "Me", body, ""))
+
+    hebrew = f"12 {SHALOM} hello"
+    assert render(hebrew)[0] == (f"\u202b{hebrew}\u202c", False)
+    arabic = f"12 مرحبا {SHALOM}"
+    assert render(arabic)[0] == (visual_rtl(arabic), False)
+    for body in (f"12 hello {SHALOM}", "12:34!"):
+        assert render(body) == [("Me\t", True), (body, False)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"{SHALOM} ABC-123 Test 09:30!",
+        f"{SHALOM} {OLAM} (ABC-123) 09:30!",
+        "שָׁלוֹם 3.5 $1,000 ١٢",
+    ],
+)
+def test_windows_hebrew_leaves_glyph_and_run_order_to_tk(body):
+    # Windows Tk paints Hebrew runs right to left already. Pre-reversing
+    # the letters or splitting the Latin identifier makes the display wrong.
+    line = CaptionLine(0, "Speaker 1", body, "he")
+    assert tk_parts(line) == [(f"\u202b{body}\u202c", False), ("  Speaker 1", True)]
+    assert line.text == body
+
+
+def test_windows_hebrew_policy_does_not_change_other_languages():
+    mixed = f"ABC-123 {SHALOM} Test 09:30!"
+    assert tk_parts(CaptionLine(0, "Me", mixed, "en")) == [("Me\t", True), (mixed, False)]
+    other = "مرحبا"
+    assert tk_parts(CaptionLine(0, "Me", other, "ar"))[0] == (visual_rtl(other), False)
 
 
 def test_empty_and_whitespace_rtl_lines():

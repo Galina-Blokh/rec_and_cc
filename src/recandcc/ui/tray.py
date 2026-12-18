@@ -175,8 +175,7 @@ class TkCaptions:
         text.tag_configure("Others", foreground="#85bdff", font=("Segoe UI", 10, "bold"))
         tags: set[str] = set()
         text.tag_configure("line", lmargin2=64, tabs=(64,))
-        # Right-to-left (Hebrew) lines: right-justified; tk_parts() reorders the text to visual
-        # order and puts the label last, because Tk does not apply the bidi algorithm itself.
+        # tk_parts() lays out each wrapped RTL line and keeps the speaker label on the right.
         text.tag_configure("rtl", justify="right", rmargin=10)
         text.pack(fill="both", expand=True)
         text.configure(state="disabled")

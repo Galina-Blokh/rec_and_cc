@@ -220,6 +220,8 @@ remembers where you put it. It scrolls along with new text unless you scroll up 
 something. On Windows, stopping or discarding a recording dismisses its captions. A kept
 transcript finishes in the background and the tray announces when it is ready. On macOS the
 panel shows "Recording finished — transcript saved" and hides after 10 seconds.
+On Windows, Hebrew captions read from right to left with the speaker label on the right.
+Embedded English words, identifiers and times retain their own reading order.
 The close button hides it until the next recording; to turn
 captions off for good, untick **Show live captions** in the menu. Captions need live
 transcription (`transcription.live = true`, the default).

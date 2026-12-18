@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unicodedata
 
-from recandcc.ui.bidi import visual_rtl, wrap_logical
+from recandcc.ui.bidi import wrap_logical
 from recandcc.ui.captions import CaptionLine, tk_parts
 
 W = "שלום"  # shalom
@@ -34,7 +34,7 @@ def test_each_visual_line_is_reordering_of_its_slice():
     parts = tk_parts(_line(SENT), 20)
     logical = wrap_logical(SENT, 20 - len("  Others"))
     visual = [p for p, lab in parts if not lab and p != "\n"]
-    assert visual == [visual_rtl(c) for c in logical]
+    assert visual == [c if c.isascii() else f"\u202b{c}\u202c" for c in logical]
     assert parts[1] == ("  Others", True)  # label on the first line only
     assert sum(1 for _, lab in parts if lab) == 1
     assert [p for p, _ in parts].count("\n") == len(logical) - 1
@@ -45,7 +45,7 @@ def test_ltr_unchanged_and_no_wrap_without_width():
         ("Me\t", True),
         ("Hello team", False),
     ]
-    assert tk_parts(_line(SENT)) == [(visual_rtl(SENT), False), ("  Others", True)]
+    assert tk_parts(_line(SENT)) == [(f"\u202b{SENT}\u202c", False), ("  Others", True)]
 
 
 def test_long_word_hard_split():
@@ -53,11 +53,51 @@ def test_long_word_hard_split():
     assert lines == ["x" * 10, "x" * 10, "x" * 5 + " ab"]
 
 
-def test_measure_callable_and_no_control_chars():
-    lines = wrap_logical(f"{W} ‏{W} {W}", 9, lambda s: len(s) * 2)
-    assert lines[0] == f"{W}"
-    parts = tk_parts(_line(f"{W}‏ {W} ⁧{W}⁩ {W} {W}"), 14)
-    assert all(not any(ord(c) in range(0x200B, 0x2070) for c in p) for p, _ in parts)
+def test_untrusted_direction_controls_removed_before_measurement_and_wrapping():
+    measured = []
+
+    def measure(value):
+        measured.append(value)
+        return len(value)
+
+    parts = tk_parts(_line(f"{W}\u200f \u202c{W} \u2067{W}\u2069 \u202e{W}"), 17, measure)
+    assert measured and not any(unicodedata.category(c) == "Cf" for s in measured for c in s)
+    assert parts == [
+        (f"\u202b{W} {W}\u202c", False),
+        ("  Others", True),
+        ("\n", False),
+        (f"\u202b{W} {W}\u202c", False),
+    ]
+
+
+def test_hard_split_code_keeps_each_piece_in_logical_order():
+    parts = tk_parts(_line(f"{W} ABC-1234"), len("  Others") + 4)
+    shown = [p for p, label in parts if not label and p != "\n"]
+    assert shown == [f"\u202b{W}\u202c", "ABC-", "1234"]
+
+
+def test_ltr_continuations_do_not_inherit_the_previous_lines_embedding():
+    prefix = " ".join([W, W, W])
+    for suffix in ("café-", "it’s fine.", "Привет!", "—…", "\u200f\u061c123."):
+        body = suffix.lstrip("\u200f\u061c")
+        width = len("  Others") + len(prefix)
+        parts = tk_parts(_line(f"{prefix} {suffix}"), width)
+        assert parts == [
+            (f"\u202b{prefix}\u202c", False),
+            ("  Others", True),
+            ("\n", False),
+            (body, False),
+        ]
+
+
+def test_hard_split_accented_identifier_keeps_trailing_hyphen():
+    parts = tk_parts(_line(f"{W} café-123"), len("  Others") + 5)
+    assert [p for p, lab in parts if not lab and p != "\n"] == [f"\u202b{W}\u202c", "café-", "123"]
+
+
+def test_direction_filter_preserves_joiners_and_soft_hyphens():
+    body = f"{W} 👩\u200d💻 soft\u00adhyphen"
+    assert tk_parts(_line(f"\u061c{body}\u2069"))[0] == (f"\u202b{body}\u202c", False)
 
 
 def test_text_area_width_uses_real_padding_and_margins():
@@ -88,7 +128,7 @@ def test_hard_split_keeps_nikud_with_its_letter():
     assert all(not unicodedata.combining(x[0]) for x in lines)
 
 
-def test_brackets_mirror_per_wrapped_line():
+def test_brackets_preserved_for_native_layout_per_wrapped_line():
     parts = tk_parts(_line(f"({W} {W}) {W} {W}"), 14)
     shown = [p for p, lab in parts if not lab and p != "\n"]
     assert any(")" in x or "(" in x for x in shown)
@@ -109,11 +149,8 @@ def test_english_and_digit_only_chunk_keeps_order_and_stays_in_the_rtl_line():
     only_ltr = [c for c in logical if not any("֐" <= ch <= "׿" for ch in c)]
     assert only_ltr  # the sample really has a chunk without Hebrew
     for c in only_ltr:
-        v = visual_rtl(c)
-        # inside an RTL paragraph the runs go right to left, but every word and number keeps
-        # its own reading order (nothing is character-reversed)
-        assert v in shown and sorted(v.split()) == sorted(c.split())
-    assert "2024-05-01 hello" in shown
+        assert c in shown
+    assert "hello 2024-05-01" in shown
     # every piece, including that chunk, is inserted as text of the rtl paragraph: the caller
     # tags all pieces of an RTL line with "rtl" (right-justified), so nothing here is a label
     assert [lab for _, lab in parts].count(True) == 1

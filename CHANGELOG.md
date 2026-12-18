@@ -57,7 +57,8 @@ All notable changes to RecAndCC are documented here. The format is based on
 - On Windows, stopping or discarding a recording closes its captions and retires the
   pending Ask prompt. Late transcription results can no longer reopen a finished session's
   captions. Discard restores the previous kept session in **Open live transcript**.
-
+- Windows live captions keep Hebrew letters and embedded Latin identifiers in reading
+  order when a phrase mixes Hebrew, English and numbers (#279).
 - The Windows **Summaries with** menu now labels the local provider **This PC (local)**. The
   shared welcome text also uses the Windows device name.
 - Windows runtime builds now use the same committed wheel and lockfile inputs under either
