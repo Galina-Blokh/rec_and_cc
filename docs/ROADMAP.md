@@ -72,7 +72,9 @@ acceptance criteria.
     different scaling remain unchecked. [Laptop and NVDA results](https://github.com/Galina-Blokh/rec_and_cc/issues/206#issuecomment-7423539005)
   - **Packaging.** Developers can build an [unsigned per-user x64 installer](https://github.com/Galina-Blokh/rec_and_cc/pull/260)
     and generate an [inventory of binaries and notices](https://github.com/Galina-Blokh/rec_and_cc/pull/258).
-    A clean Windows 11 client install under a standard user remains open.
+    - **Clean Windows 11 client.** A standard user in an [Enterprise evaluation VM](EVALUATION.md#windows-11-clean-install)
+      passed all 50 installer checks, including repair, upgrade, rollback and uninstall.
+      The test checked the native tray message window with detection off.
     - **Windows 11 test installation.** Install, same-version repair, reinstall and uninstall worked
       with a [separate test app ID](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7422652206).
     - **Windows Server 2025 CI.** A fresh standard user upgraded from `591320e` to the #267 test merge

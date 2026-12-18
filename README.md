@@ -622,8 +622,10 @@ See [Installed app on Windows 11 and installer lifecycle on Windows Server 2025]
 
 On December 18, 2026, an [in-place Windows 11 upgrade](docs/EVALUATION.md#windows-11-in-place-upgrade)
 preserved the configuration and kept launch at login enabled. The new version started from
-the Start menu. Startup after signing in, installation on a clean Windows 11 client and
-publisher signing remain open. [Installer guide](docs/windows-installer.md)
+the Start menu. On a [clean Windows 11 Enterprise evaluation VM](docs/EVALUATION.md#windows-11-clean-install),
+a standard user installed, repaired, upgraded, rolled back and removed the app. Both builds
+ran without a separate Python or uv installation. Startup after signing in and publisher
+signing remain open. [Installer guide](docs/windows-installer.md)
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc

@@ -48,7 +48,8 @@ All notable changes to RecAndCC are documented here. The format is based on
   their saved shortcut. Remove the `hotkey` line or set it to `"<ctrl>+<shift>+r"` to
   adopt the new default. To keep this combination in other apps, set `"<ctrl>+<alt>+r"`
   or disable the shortcut with `""`.
-- Documented the Windows 11 in-place installer upgrade check (#210).
+- Documented the Windows 11 in-place upgrade and the clean standard-user installation,
+  repair, upgrade, rollback and uninstall checks (#210).
 
 ### Fixed
 

@@ -8,3 +8,7 @@ The evidence artifact records the runner, tools, both Git revisions, installer s
 
 For local builds, run `scripts/windows/stage_upstream_notices.ps1 -Runtime <versioned-directory>` before creating the inventory. It verifies the wheel version and notice digest for CTranslate2, FlatBuffers, sherpa-onnx-core and tokenizers. Review bundled native libraries such as FFmpeg and libsndfile before distribution.
 Physical audio, Windows 11 client sign-in, production signing and Smart App Control have separate checks.
+
+The [Windows 11 client test](EVALUATION.md#windows-11-clean-install) ran separately from CI.
+It kept the new account's process PATH and checked for Python and uv both before and after
+installation. This adds one assertion to the 49 in the Windows Server test.
