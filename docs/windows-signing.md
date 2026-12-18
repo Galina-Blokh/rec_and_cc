@@ -21,6 +21,8 @@ the signing tool or its credentials. See the
 3. From 64-bit PowerShell 7 (`pwsh`), compile with the pinned Inno Setup 7.1.1 compiler and the approved host's signing
    wrapper. Use a new empty output directory. Supply the absolute path of the pinned
    wrapper executable from trusted host configuration outside the checkout.
+   Set `$sdkRoot`, `$approvedSubject` and `$approvedCertificateSha256` as described
+   [below](#verifying-each-file). Use the identity approved for the final installer.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -40,6 +42,17 @@ $signer = '--signtool=RecAndCCRelease=$q' + $wrapper + '$q $f'
 & $iscc --no-ide-signtools $signer /DRCCRelease=1 "/O$output" `
     "/DStage=$stage" "/DRevision=$commit" "/DProductVersion=$version" scripts/windows/recandcc.iss
 if ($LASTEXITCODE) { throw 'Release compilation failed' }
+$setup = @(Get-ChildItem -LiteralPath $output -File -Filter '*.exe')
+if ($setup.Count -ne 1 -or $setup[0].Name -cne "RecAndCC-$version-x64-CANDIDATE.exe") {
+    throw 'Unexpected release output'
+}
+$receipt = ./scripts/windows/verify_signature.ps1 -File $setup[0].FullName `
+    -SignTool "$sdkRoot/bin/10.0.28000.0/x64/signtool.exe" `
+    -ExpectedSubject $approvedSubject -ExpectedCertificateSha256 $approvedCertificateSha256 |
+    ConvertFrom-Json
+if (!$receipt -or $receipt.signed_sha256 -cne (Get-FileHash -LiteralPath $setup[0].FullName).Hash) {
+    throw 'Missing or mismatched installer receipt'
+}
 ```
 
 Test the guard with a relative wrapper path in a disposable shell. It must stop with
@@ -56,7 +69,9 @@ hardware token. Keep credentials out of compiler arguments and logs.
 The recipe uses `signcheck` on the launchers. The pre-build inventory review and
 receipt checks enforce vendor policy. Inno copies the runtime tree without checking
 or changing individual dependency signatures.
-Compiler success alone cannot establish publisher identity. Reject signing overrides
+The compiler can invoke the uninstaller signer before checking the launchers. Finish the
+staging review before invoking it. A successful signer exit code alone cannot establish
+that Setup was signed. Verify the final file independently. Reject signing overrides
 such as `--no-signing` and `--no-signcheck` on the release host. Keep the
 `CANDIDATE` output private until its signed hash matches the final receipt and the
 clean-client checks pass. Only then publish the signed installer and its SHA-256.
