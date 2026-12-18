@@ -616,7 +616,12 @@ The unsigned build at `591320e` installed without elevation in the default per-u
 Windows 11 development laptop.
 The installed tray opened and quit in an isolated test profile with detection off. The installed CLI
 transcribed local test fixtures to Markdown, SRT and JSON on CPU and CUDA.
-A clean Windows 11 client install and publisher signing remain open. [Installed application checks](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251) · [Installer guide](docs/windows-installer.md)
+See [Installed app on Windows 11 and installer lifecycle on Windows Server 2025](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251).
+
+On December 18, 2026, an [in-place Windows 11 upgrade](docs/EVALUATION.md#windows-11-in-place-upgrade)
+preserved the configuration and kept launch at login enabled. The new version started from
+the Start menu. Startup after signing in, installation on a clean Windows 11 client and
+publisher signing remain open. [Installer guide](docs/windows-installer.md)
 
 ```powershell
 git clone https://github.com/Galina-Blokh/rec_and_cc.git; cd rec_and_cc
