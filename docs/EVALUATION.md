@@ -465,6 +465,28 @@ separate PRs. Check the linked PR before relying on its result in another checko
 | Shortcut | On clean `d1d54c3bc80a`, Ctrl+Shift+R registered, appeared in the native menu, and started and stopped exactly one manual session. A second launch registered it again. Input was synthesized through Win32. | [Shortcut fix](https://github.com/Galina-Blokh/rec_and_cc/pull/221), [shortcut run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409521836) |
 | Local summaries, export and startup | Native menu actions produced a local summary and valid DOCX/PDF files. Explorer opened the intended folder. The login toggle created and removed the expected Run value. Startup after sign-out and sign-in remains pending. | [Native actions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834), [summary](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408574068), [export](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408575146) |
 
-Also pending are headset routing and endpoint changes, packaged-app microphone detection, speaker attribution on an external
+### Windows 11 in-place upgrade
+
+On December 18, 2026, the unsigned installer upgraded an existing installation on Windows 11
+build 26300 from `2b8e673514d2` to `1b0c729ca81d` without elevation. SHA-256 hashes matched
+for all 8,943 staged files and their installed copies, including both launchers and `current.txt`.
+The previous version directory remained present. The check did not verify that directory's
+contents or look for extra files. This run did not test rollback.
+
+The configuration hash and the launch-at-login command stayed unchanged.
+`rcc.exe autostart status` reported enabled. The Start menu shortcut launched one runtime
+from the new version directory. Startup logs confirmed Ask mode, room listening and Ctrl+Shift+R
+registration. Startup after signing out and back in remains untested.
+
+The installed Python ran the repository's `scripts/check_windows_ask.py` at `1b0c729ca81d`
+on a separate Windows desktop without user input. The Tk Ask dialog and caption window passed
+30 prompt outcomes and four visibility checks. The harness used a stub engine and scripted
+responses. It did not test physical clicks, keyboard focus, display scaling, detection or audio.
+A separate import check resolved `recandcc.ui.tray` inside the installed version directory.
+[Windows 11 in-place upgrade, 2026-12-18](https://github.com/Galina-Blokh/rec_and_cc/issues/210#issuecomment-7425410251)
+
+### Remaining hardware checks
+
+Pending checks include headset routing and endpoint changes, packaged-app microphone detection, speaker attribution on an external
 call, and an attended visual check of mixed-direction Hebrew text. The tracker distinguishes
 single-commit runs from tests that required several work-in-progress fixes. [Windows tracker](https://github.com/Galina-Blokh/rec_and_cc/issues/5)
