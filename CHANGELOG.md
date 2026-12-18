@@ -67,6 +67,8 @@ All notable changes to RecAndCC are documented here. The format is based on
   shared welcome text also uses the Windows device name.
 - Windows runtime builds now use the same committed wheel and lockfile inputs under either
   Git `core.autocrlf` setting (#210).
+- The Windows release verifier checks the embedded signer and timestamp even when
+  Windows also finds a catalog signature for the file (#284).
 - Windows launch at login preserves a registry entry owned by another command or checkout.
 - Use CPU transcription when `device = "auto"` finds an incomplete CUDA runtime on Windows (#215).
 - Restore the first-time speaker model download for diarization using the original verified weights.
