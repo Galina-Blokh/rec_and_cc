@@ -7,6 +7,7 @@ block. A worker thread downmixes and resamples to 16 kHz mono float32.
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import sys
 import threading
@@ -18,6 +19,24 @@ from ..models import SAMPLE_RATE
 from .base import AudioSource, FrameCallback
 
 log = logging.getLogger(__name__)
+
+
+def _log_windows_start(sd, stream, rate: float) -> None:
+    # A device selector can contain a personal name. Only report known API labels.
+    host = reported = "unknown"
+    try:
+        api = sd.query_hostapis(sd.default.hostapi)["name"]
+        if api in ("MME", "Windows DirectSound", "ASIO", "Windows WASAPI", "Windows WDM-KS"):
+            host = api
+    except Exception:
+        log.debug("Default microphone host API unavailable")
+    try:
+        value = float(stream.samplerate)
+        if math.isfinite(value) and value > 0:
+            reported = f"{value:.15g}"
+    except Exception:
+        log.debug("Microphone stream rate unavailable")
+    log.info("mic started (rate=%.0f, stream_rate=%s, default_host_api=%s)", rate, reported, host)
 
 
 class StreamResampler:
@@ -150,7 +169,11 @@ class MicSource(AudioSource):
                     log.info("Mic reported input latency: %.3f s", stream.latency)
                 except (AttributeError, OSError, RuntimeError, ValueError):
                     log.debug("Mic input latency unavailable")
-            log.info("mic started (device=%s, rate=%.0f)", self.device, rate)
+            if sys.platform == "win32":
+                if log.isEnabledFor(logging.INFO):
+                    _log_windows_start(sd, stream, rate)
+            else:
+                log.info("mic started (device=%s, rate=%.0f)", self.device, rate)
 
     def stop(self) -> None:
         with self._lock:

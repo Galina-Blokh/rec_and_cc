@@ -514,6 +514,17 @@ For the packaging design and release constraints, see [ADR 0015](adr/0015-window
 
 ### Remaining hardware checks
 
+For an attended Windows timing run, use verbose logging and extract only the numeric
+`rate` (requested Hz), `stream_rate` (PortAudio's reported Hz) and `default_host_api`
+from the same run's `mic started` message. The API is PortAudio's default. An explicit
+input can use a different API. Keep `unknown` fields missing and omit raw logs and
+endpoint names. A reported rate can equal the request when the hardware rate is unknown.
+
+Schedule both markers against one monotonic clock. Record each scheduled time relative
+to the recording origin. At both ends, report each observed onset minus its scheduled
+time, plus Others minus Me. If the microphone cannot hear the headset marker, leave
+the microphone and inter-track offsets missing. Do not substitute a shorter run.
+
 Pending checks include headset routing and endpoint changes, packaged-app microphone detection, speaker attribution on an external
 call, and an attended visual check of mixed-direction Hebrew text. The tracker distinguishes
 single-commit runs from tests that required several work-in-progress fixes. [Windows tracker](https://github.com/Galina-Blokh/rec_and_cc/issues/5)

@@ -482,6 +482,41 @@ def test_fallback_recovers_a_300ms_gap_with_mixed_timestamps(pa, monkeypatch, ti
         src.stop()
 
 
+@pytest.mark.parametrize(
+    "api,reported,expected",
+    [
+        ("Windows WASAPI", 47999.5, "stream_rate=47999.5, default_host_api=Windows WASAPI"),
+        ("MME", 48000.25, "stream_rate=48000.25, default_host_api=MME"),
+        ("Private endpoint", float("nan"), "stream_rate=unknown, default_host_api=unknown"),
+        (None, None, "stream_rate=unknown, default_host_api=unknown"),
+    ],
+)
+def test_windows_mic_start_reports_rates_without_endpoint_names(
+    monkeypatch, caplog, api, reported, expected
+):
+    sd = MagicMock()
+    sd.check_input_settings.side_effect = ValueError("unsupported")
+    sd.query_devices.return_value = {"default_samplerate": 48000, "name": "Private endpoint"}
+    sd.default.hostapi = 4
+    if api is None:
+        sd.query_hostapis.side_effect = RuntimeError("Private endpoint")
+    else:
+        sd.query_hostapis.return_value = {"name": api}
+    sd.InputStream.return_value.samplerate = reported
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform="win32"))
+    caplog.set_level("INFO", logger=mic.__name__)
+    src = mic.MicSource(device="Private selector")
+    src.start(lambda _frames: None)
+    try:
+        sd.query_hostapis.assert_called_once_with(4)
+        assert f"mic started (rate=48000, {expected})" in caplog.messages
+        assert "Private" not in caplog.text
+    finally:
+        src.stop()
+    sd.InputStream.return_value.close.assert_called_once_with()
+
+
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
 def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch, platform):
     sd = MagicMock()
@@ -500,6 +535,96 @@ def test_mic_first_sample_clock_uses_input_block_duration(monkeypatch, platform)
         assert src.timeline_start == (pytest.approx(12.0) if platform == "win32" else None)
     finally:
         src.stop()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("audible", [True, False])
+def test_mic_and_output_against_absolute_schedule(tmp_path, monkeypatch, caplog, audible):
+    """Simulate ten minutes between markers, including an acoustically isolated headset."""
+    import soundfile as sf
+
+    from recandcc.capture.base import AudioSource
+    from recandcc.config import Config
+    from recandcc.models import Track, TriggerKind
+    from recandcc.recorder import Recorder
+
+    class Playback(AudioSource):
+        supplies_capture_clock = True
+
+        def start(self, on_frames):
+            self.timeline_start = self.timeline_origin
+            self.push = on_frames
+
+        def stop(self):
+            pass
+
+    def signal(rate, markers):
+        # A marker occupies one 20 ms bin. Build only one second at a time.
+        block = np.zeros(rate, np.float32)
+        tone = 0.5 * np.sin(2 * np.pi * 784 * np.arange(rate // 50) / rate)
+        for ms in markers:
+            i = ms * rate // 1000
+            block[i : i + len(tone)] = tone
+        return block
+
+    out = Playback()
+    sd = MagicMock()
+    sd.check_input_settings.side_effect = ValueError("use fallback")
+    sd.query_devices.return_value = {"default_samplerate": 48000}
+    sd.query_hostapis.return_value = {"name": "MME"}
+    sd.InputStream.return_value.samplerate = 48000
+    sd.InputStream.return_value.latency = 0.1
+    monkeypatch.setitem(sys.modules, "sounddevice", sd)
+    monkeypatch.setattr(
+        mic, "time", types.SimpleNamespace(monotonic=lambda: out.timeline_origin + 0.4)
+    )
+    monkeypatch.setattr(mic, "sys", types.SimpleNamespace(platform="win32"))
+    caplog.set_level("INFO", logger=mic.__name__)
+    rec = Recorder(Config(output_dir=tmp_path), mic.MicSource, lambda: out)
+    ready = threading.Condition()
+    received = 0
+
+    def progress(track, start, frames):
+        nonlocal received
+        if track == Track.ME:
+            with ready:
+                received = start + len(frames)
+                ready.notify()
+
+    rec.add_listener(progress)
+    session = rec.start(TriggerKind.MANUAL, record_mic=True)
+    try:
+        callback = sd.InputStream.call_args.kwargs["callback"]
+        # Both sources run from the same origin. The first mic block arrives at 400 ms.
+        for sec in range(605):
+            out.push(signal(SAMPLE_RATE, {3: [60], 603: [100]}.get(sec, [])))
+            markers = {3: [180], 603: [240]}.get(sec, []) if audible else []
+            blocks = signal(48000, markers).reshape(10, 4800, 1)
+            for block in blocks[3 if sec == 0 else 0 :]:
+                callback(block, len(block), None, None)
+            if sec % 10 == 9:  # Pace the fixture, never the callback or the writer.
+                with ready:
+                    assert ready.wait_for(lambda s=sec: received >= (s + 1) * SAMPLE_RATE, 5)
+    finally:
+        rec.stop()
+    assert "mic started (rate=48000, stream_rate=48000, default_host_api=MME)" in caplog.messages
+    assert rec.last_dropped == {Track.ME: 0, Track.OTHERS: 0}
+
+    def offsets(name):
+        with sf.SoundFile(session.directory / name) as wav:
+            assert wav.samplerate == SAMPLE_RATE and wav.channels == 1
+            for sec in (3, 603):
+                wav.seek((sec - 1) * SAMPLE_RATE)
+                bins = wav.read(2 * SAMPLE_RATE).reshape(100, -1)
+                hits = np.flatnonzero(np.mean(bins**2, axis=1) > 0.05)
+                assert len(hits) <= 1
+                yield int(hits[0]) * 20 - 1000 if len(hits) else None
+
+    me, others = list(offsets("me.wav")), list(offsets("others.wav"))
+    assert others == [60, 100]
+    assert me == ([180, 240] if audible else [None, None])
+    if audible:
+        assert [o - m for o, m in zip(others, me, strict=True)] == [-120, -140]
 
 
 # ------------------------------------------------------------------ lifecycle
