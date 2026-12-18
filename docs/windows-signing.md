@@ -4,7 +4,10 @@ Windows releases need an owner-approved Authenticode identity. The verification 
 below checks a signed release file and prints a JSON receipt. RecAndCC never invokes it.
 Public signing and clean-system acceptance are tracked in [#207](https://github.com/Galina-Blokh/rec_and_cc/issues/207).
 
-Use a clean release workspace. Obtain Microsoft's x64 SignTool from the
+Use a clean release workspace and a fresh 64-bit PowerShell session. Keep
+`scripts/windows/EmbeddedSignature.cs` beside `verify_signature.ps1` in the same
+trusted checkout. PowerShell compiles the helper with `Add-Type` during verification.
+Obtain Microsoft's x64 SignTool from the
 [Windows SDK BuildTools 10.0.28000.3231 package](https://www.nuget.org/packages/Microsoft.Windows.SDK.BuildTools/10.0.28000.3231).
 Verify the entire downloaded NuGet archive before extracting it into an empty directory.
 Its SHA-256 is `8a4264ae5b6294fbe74718f954fe276a5ee88c0df2b2483a6e5f53ce2be963d0`.
@@ -23,6 +26,16 @@ checked would allow any trusted publisher to pass.
 
 The command checks all embedded signatures under the Windows Authenticode trust policy,
 rejects warnings and missing timestamps, then matches the primary signer against that record.
+For files that also appear in a signed catalog, [PowerShell's signature lookup](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature#description)
+prefers the catalog. The verifier calls [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust)
+on the locked file and selects embedded signature index 0. It requests chain revocation
+checks (`WTD_REVOKE_WHOLECHAIN` and `WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT`) and
+reads both the signer and timestamp certificates from that verification. Windows can
+leave the verified index unset. In every case the verifier checks the signature bytes
+from WinTrust against the single top-level signer in the file's embedded PKCS #7 message.
+A catalog signature alone cannot supply either certificate. Multiple timestamp countersigners
+on the primary signature are ambiguous and fail verification.
+
 It holds the file open against replacement while verifying it and computing the signed digest.
 Use this on every inventoried PE file, including owned launchers, vendor binaries with their
 expected vendor identities, the generated Inno uninstaller and the final installer. Trusted

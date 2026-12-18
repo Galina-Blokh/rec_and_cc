@@ -40,25 +40,41 @@ try {
     } finally {
         $toolStream.Dispose()
     }
-    $signature = Get-AuthenticodeSignature -LiteralPath $artifact.FullName
-    if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') {
-        throw 'The file requires a valid embedded Authenticode signature.'
+    # Get-AuthenticodeSignature prefers the catalog signer when both signatures exist.
+    # Give each invocation a fresh type so Add-Type cannot reuse an older helper.
+    if (![Environment]::Is64BitProcess) { throw 'Use 64-bit PowerShell.' }
+    $namespace = 'RecAndCC.Release_' + [guid]::NewGuid().ToString('N')
+    $typeName = "$namespace.EmbeddedSignature"
+    if ($typeName -as [type]) { throw 'Unexpected existing signature reader.' }
+    $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'EmbeddedSignature.cs'))
+    $types = @(Add-Type -TypeDefinition ($source.Replace('RecAndCC.Release', $namespace)) -PassThru |
+        Where-Object FullName -CEQ $typeName)
+    if ($types.Count -ne 1) { throw 'Cannot load the embedded signature reader.' }
+    $reader = $types[0]
+    $der = $reader::Read($artifactStream)
+    if ($der.Length -ne 2 -or !$der[0] -or !$der[1]) {
+        throw 'The Authenticode signer or timestamp certificate is missing.'
     }
-    if (-not $signature.TimeStamperCertificate) {
-        throw 'The Authenticode timestamp certificate is missing.'
+    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der[0])
+    $timestamp = $null
+    try {
+        $timestamp = [Security.Cryptography.X509Certificates.X509Certificate2]::new($der[1])
+        $leaf = Get-CertificateDigest $cert
+        if ($cert.Subject -cne $ExpectedSubject -or $leaf -ne $ExpectedCertificateSha256) {
+            throw 'The primary signer does not match the approved release identity.'
+        }
+        $artifactStream.Position = 0
+        [ordered]@{
+            file = $artifact.Name
+            signed_sha256 = (Get-FileHash -InputStream $artifactStream -Algorithm SHA256).Hash
+            signer_subject = $cert.Subject
+            signer_certificate_sha256 = $leaf
+            timestamp_certificate_sha256 = (Get-CertificateDigest $timestamp)
+        } | ConvertTo-Json -Compress
+    } finally {
+        if ($timestamp) { $timestamp.Dispose() }
+        $cert.Dispose()
     }
-    $cert = $signature.SignerCertificate
-    $leaf = Get-CertificateDigest $cert
-    if ($cert.Subject -cne $ExpectedSubject -or $leaf -ne $ExpectedCertificateSha256) {
-        throw 'The primary signer does not match the approved release identity.'
-    }
-    [ordered]@{
-        file = $artifact.Name
-        signed_sha256 = (Get-FileHash -InputStream $artifactStream -Algorithm SHA256).Hash
-        signer_subject = $cert.Subject
-        signer_certificate_sha256 = $leaf
-        timestamp_certificate_sha256 = (Get-CertificateDigest $signature.TimeStamperCertificate)
-    } | ConvertTo-Json -Compress
 } finally {
     $artifactStream.Dispose()
 }
