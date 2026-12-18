@@ -1,4 +1,4 @@
-; Compile from a fresh unsigned staging layout. Build inputs come from the reviewed commit.
+; Compile from a fresh staging layout. Build inputs come from the reviewed commit.
 #ifndef Stage
   #error Pass /DStage=<directory>
 #endif
@@ -52,7 +52,20 @@ RestartIfNeededByRun=no
 TimeStampsInUTC=yes
 Compression=lzma2/fast
 SolidCompression=no
+#ifdef RCCRelease
+  #if RCCRelease != "1"
+    #error Release builds require RCCRelease=1
+  #endif
+; The protected release host supplies this named tool. Never sign the runtime wildcard.
+SignTool=RecAndCCRelease
+SignedUninstaller=yes
+SignToolRetryCount=0
+OutputBaseFilename=RecAndCC-{#ProductVersion}-x64-CANDIDATE
+#define LauncherFlags "signcheck"
+#else
 OutputBaseFilename=RecAndCC-{#ProductVersion}-x64-UNSIGNED-TEST-ONLY
+#define LauncherFlags ""
+#endif
 
 [Tasks]
 Name: "startup"; Description: "Launch RecAndCC when I sign in"; Flags: unchecked
@@ -60,8 +73,8 @@ Name: "startup"; Description: "Launch RecAndCC when I sign in"; Flags: unchecked
 [Files]
 Source: "{#SourcePath}\check_install.py"; Flags: dontcopy notimestamp
 Source: "{#Stage}\{#VersionDir}\*"; DestDir: "{app}\{#VersionDir}"; Flags: recursesubdirs ignoreversion notimestamp
-Source: "{#Stage}\RecAndCC.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp
-Source: "{#Stage}\rcc.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp
+Source: "{#Stage}\RecAndCC.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp {#LauncherFlags}
+Source: "{#Stage}\rcc.exe"; DestDir: "{app}"; Flags: ignoreversion notimestamp {#LauncherFlags}
 ; Activate a revision only after every file it needs has been copied.
 Source: "{#Stage}\current.txt"; DestDir: "{app}"; Flags: ignoreversion notimestamp
 
