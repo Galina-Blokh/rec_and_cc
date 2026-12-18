@@ -127,8 +127,11 @@ cause a switch to system-wide output. The tray reports that switch or a missing 
 A target that exits leaves silence until a unique active replacement is verified. For a
 second independent call during an existing media recording, the recorder tries the full
 output and reports the effective scope. `session.json` records the transition and
-process-loopback diagnostics. Room sessions switch from full output to a verified call tree (`all→app`). Manual recordings use full output. On Windows 10, choosing `app` falls back to full output when available and shows a notice. Consented calls and physical endpoint switching still need verification. The default
-is `all`. [Windows process-loopback decision](adr/0016-windows-process-loopback.md)
+process-loopback diagnostics. Room sessions switch from full output to a verified call tree
+(`all→app`). Manual recordings use full output. On Windows 10, choosing `app` falls back to
+full output when available and shows a notice. The default is `all`.
+[Windows process-loopback decision](adr/0016-windows-process-loopback.md) ·
+[Measured scope and limits](EVALUATION.md#built-in-speakers-and-microphone)
 
 ## `[transcription]`
 

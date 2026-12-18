@@ -601,9 +601,12 @@ In a 613-second recording on a combined candidate of the startup and resume fixe
 microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
 all-system loopback source at `059efb3b2ec8`, the system tone led the microphone by 80 and 100 ms (20 ms bins).
 Use [`ms-teams` for packaged Teams rules](docs/CONFIGURATION.md#packaged-teams-on-windows).
-Fake sessions verify that Off and Ignore cover both microphone and playback. Headset and
-endpoint changes, live packaged-app attribution, a fresh laptop login and a call with a
-second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+Fake sessions verify that Off and Ignore cover both microphone and playback. On the
+built-in speakers and microphone, selected audio led the mic by 90 ms at both ends
+of a ten-minute interval on `754669ebc33e` and by 80 ms in a shorter buffered test
+on `1b2459b08bd5`. The [automated Windows checks](docs/EVALUATION.md#built-in-speakers-and-microphone)
+cover English, Russian and Hebrew. Application isolation passed with buffered playback.
+Some low-latency playback windows missed the signal-quality target.
 
 The Windows CPU install works without NVIDIA's optional runtime. With automatic device
 selection, an incomplete CUDA 12/cuDNN 9 installation falls back to CPU transcription.

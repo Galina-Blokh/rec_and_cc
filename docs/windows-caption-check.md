@@ -21,5 +21,7 @@ line, the label on the expected side and wrapping in the longer cases.
 Each `cases` entry in the pytest properties gives the width, Hebrew-first flag,
 repetition count, displayed line count, gap in pixels and number of first-line body
 pixels that the older blue colour test classified as label pixels. The last count is
-diagnostic. [The Windows checklist](https://github.com/Galina-Blokh/rec_and_cc/issues/5)
-also covers attended review of reading order, punctuation, clipping and live updates.
+diagnostic. In the [Windows checks](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7845193227)
+on Tk 8.6.12, all eight cases passed. The gap was 8 pixels with Hebrew first and
+23 pixels with English first. The long cases wrapped to three lines at 760 pixels
+and six at 380. The check rejected both deliberately misplaced labels as expected.

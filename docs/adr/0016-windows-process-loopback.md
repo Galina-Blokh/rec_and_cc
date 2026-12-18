@@ -32,7 +32,9 @@ The COM adapter uses installed Windows libraries and requires no additional down
 
 Application scope includes the whole process tree, including browser tabs and
 other executables it launches. A second call app can require a visible, recorded switch to system-wide output.
-Consented meetings, packaged attribution and physical output changes still need verification. The [Windows hardware results](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7421808851) describe the controlled tests.
+[Windows hardware results](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7421808851)
+cover controlled sources. [Built-in audio checks](../EVALUATION.md#built-in-speakers-and-microphone)
+use one output and two native players. Packaged client attribution used simulated sessions.
 
 ## Timing evidence
 

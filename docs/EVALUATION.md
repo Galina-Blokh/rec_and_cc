@@ -453,7 +453,7 @@ separate PRs. Check the linked PR before relying on its result in another checko
 
 | Path | Hardware result | Evidence |
 |---|---|---|
-| Detection | `recandcc monitor` went from idle to playing to idle. Chrome playback triggered media recording. A local WebRTC call with Chrome microphone access upgraded one active media recording to a call. A second participant remains to be checked. | [Monitor run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408015397), [local call](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409522411) |
+| Detection | `recandcc monitor` went from idle to playing to idle. Chrome playback triggered media recording. A local WebRTC call with Chrome microphone access upgraded one active media recording to a call. | [Monitor run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408015397), [local call](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409522411) |
 | System audio | `recandcc record --no-mic --no-transcribe --seconds 30` wrote mono 16 kHz audio. An independent loopback stream confirmed five packet-free intervals. The largest scheduled onset error was 338 ms in one run and 105 ms in the next. Against the checklist's separate 250 ms single-track schedule target, the first run missed and the repeat passed. | [Loopback runs](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408015913) |
 | Microphone and system audio | On the baseline, a 13-second manual recording contained both calibration tones in each WAV. The loopback tones started 0.4 and 0.5 s later than the microphone tones (100 ms bins), exceeding the [0.25 s alignment target](https://github.com/Galina-Blokh/rec_and_cc/issues/224). A separate baseline 601.25-second check fed the production capture sources directly into feature queues. The Others-minus-Me offset grew from 0.609 to 0.912 s (+0.303 s, 20 ms analysis blocks, zero queue drops). In a 613-second recording on a combined candidate of the [startup](https://github.com/Galina-Blokh/rec_and_cc/pull/228) and [resume](https://github.com/Galina-Blokh/rec_and_cc/pull/234) fixes, matching 784 Hz markers 600 seconds apart appeared at 3.140 and 603.140 s in Me and 3.040 and 603.040 s in Others. The Others-minus-Me offset was −100 ms at both markers, with 0 ms growth in the final WAVs at 20 ms resolution. A short idle, cold-start check on the final capture source `059efb3b2ec8` measured Others-minus-Me offsets of −80 and −100 ms (20 ms bins). | [Baseline and ten-minute measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392), [short final-source check](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408014942) |
 | Transcription and captions | Local CPU transcription of Chrome playback produced English, Russian and Hebrew segments, speaker labels, Markdown, SRT and JSON. The Tk window changed during recording. The desktop SAPI English integration passed. The Russian SAPI voice was unavailable. | [CPU outputs](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408151027), [captions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408151463), [CPU regression test](https://github.com/Galina-Blokh/rec_and_cc/pull/214) |
@@ -463,7 +463,7 @@ separate PRs. Check the linked PR before relying on its result in another checko
 | Search, notes and permissions | The native search window returned one matching synthetic fixture. The Meeting notes window opened, renamed the fixture and retained its new title after Refresh. The microphone privacy shortcut opened the Microphone page in Windows Settings. | [Native actions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834) |
 | Warm offline run | The network audit covered Python socket and DNS calls in the real transcriber and its probe child. Across 263 Windows connection samples there were zero observed connections, zero Python network attempts and all three transcript outputs. A separate loopback positive control triggered both instruments. Short native connections can fall between samples. | [Process-level audit](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7410555816) |
 | Shortcut | On clean `d1d54c3bc80a`, Ctrl+Shift+R registered, appeared in the native menu, and started and stopped exactly one manual session. A second launch registered it again. Input was synthesized through Win32. | [Shortcut fix](https://github.com/Galina-Blokh/rec_and_cc/pull/221), [shortcut run](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409521836) |
-| Local summaries, export and startup | Native menu actions produced a local summary and valid DOCX/PDF files. Explorer opened the intended folder. The login toggle created and removed the expected Run value. Startup after sign-out and sign-in remains pending. | [Native actions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834), [summary](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408574068), [export](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408575146) |
+| Local summaries, export and startup | Native menu actions produced a local summary and valid DOCX/PDF files. Explorer opened the intended folder. The login toggle created and removed the expected Run value. A [separate Windows guest](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7838934995) covered sign-out and sign-in. | [Native actions](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7409819834), [summary](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408574068), [export](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408575146) |
 
 ### Windows 11 in-place upgrade
 
@@ -512,19 +512,71 @@ records the input hashes and limits. These builds predate #278. A comparison wit
 found only five `notimestamp` additions in the installer recipe and no changes in `ui/common.py`.
 For the packaging design and release constraints, see [ADR 0015](adr/0015-windows-runtime.md).
 
-### Remaining hardware checks
+### Built-in speakers and microphone
 
-For an attended Windows timing run, use verbose logging and extract only the numeric
-`rate` (requested Hz), `stream_rate` (PortAudio's reported Hz) and `default_host_api`
-from the same run's `mic started` message. The API is PortAudio's default. An explicit
-input can use a different API. Keep `unknown` fields missing and omit raw logs and
-endpoint names. A reported rate can equal the request when the hardware rate is unknown.
+The automated Windows 11 check uses one built-in output and the laptop microphone.
+Start with a disposable local profile, detection Off, room listening disabled, Local
+processing, zero retention and no competing tray. Use local reference speech and
+known tones. Keep only measurements. Restore the tray and compare the configuration,
+active installation and startup values including their types or absence.
 
-Schedule both markers against one monotonic clock. Record each scheduled time relative
-to the recording origin. At both ends, report each observed onset minus its scheduled
-time, plus Others minus Me. If the microphone cannot hear the headset marker, leave
-the microphone and inter-track offsets missing. Do not substitute a shorter run.
+Schedule the clips from a shared monotonic origin. Extract `rate`, `stream_rate` and
+`default_host_api` from the same run's verbose mic-start diagnostic. Omit endpoint names.
+The API is PortAudio's default. The reported stream rate can differ from the hardware
+rate. Leave missing fields unknown. If a microphone match is missing, omit both its
+offset and the inter-track offset.
 
-Pending checks include headset routing and endpoint changes, packaged-app microphone detection, speaker attribution on an external
-call, and an attended visual check of mixed-direction Hebrew text. The tracker distinguishes
-single-commit runs from tests that required several work-in-progress fixes. [Windows tracker](https://github.com/Galina-Blokh/rec_and_cc/issues/5)
+On 18 December 2026, `754669ebc33e` captured two markers ten minutes apart.
+The mic requested and reported 16,000 Hz with MME as the default host API.
+The players used 48,000 Hz. An in-memory meter compared speech envelopes in 10 ms
+bins. The inter-track offset changed by 0 ms at that resolution.
+
+| Scheduled start | Mic minus schedule | Selected playback minus schedule | Playback minus mic |
+| --- | --- | --- | --- |
+| 4 s | +160 ms | +70 ms | −90 ms |
+| 604 s | +150 ms | +60 ms | −90 ms |
+
+A separate 62-second run on `1b2459b08bd5` used two WASAPI players reporting
+360 ms latency. At 4, 26 and 46 seconds, the selected output was 430 ms behind
+schedule and the microphone was 510 ms behind. The 80 ms gap met the 250 ms
+inter-track limit. Both offsets exceeded the separate 250 ms schedule target.
+They include player buffering.
+
+Live and final recognition on the selected stream returned the expected language
+and Others label for each clip. The local CPU recognizer separately scored only
+reference-matched microphone intervals in memory. Each returned the expected
+language and Me label. These are individual examples, too few to estimate accuracy.
+
+| Language | Microphone word edits | Reference words |
+| --- | --- | --- |
+| English | 2 | 19 |
+| Russian | 0 | 17 |
+| Hebrew | 4 | 11 |
+
+Both process readers confirmed application scope. During CPU recognition, all
+32 one-second windows passed the tone check. With a Hann window and ±3 Hz bands,
+the lowest intended share was 99.998994% (target above 98%). The largest other
+test band was 0.000001% (target below 0.5%). Neither source reported a restart,
+interruption, discontinuity or conversion failure. The writers reported no drops.
+The Python guard observed no network attempts. No test audio files remained.
+
+Earlier paired diagnostics on one output passed 15 of 40 windows at 22 ms player
+latency and 40 of 40 at 360 ms. All 640,000 normalized samples per run matched
+across conversion. The [two-output guest](adr/0016-windows-process-loopback.md#timing-evidence)
+also missed the threshold before switching. The buffered result applies to one
+output. The 27 mode and attribution cases used simulated desktop, browser and
+packaged Teams clients. Separate browser playback tests used native processes.
+The default shortcut
+Ctrl+Shift+R was available. The existing configuration used Ctrl+Alt+R, which was
+occupied (error 1409), so its delivery on this laptop is unverified.
+
+This profile excludes external calls, headset changes and live packaged client
+attribution. The display checks measure geometry on a single desktop configuration.
+They do not assess reading comfort, punctuation during live updates, high-contrast
+switching or mixed-DPI movement.
+The personal installer is unsigned. Its SmartScreen and Smart App Control outcomes
+were outside the test.
+
+[Windows measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7845193227) ·
+[Process audio measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/209#issuecomment-7845192164) ·
+[Caption layout](windows-caption-check.md)

@@ -32,8 +32,8 @@ Across ten minutes the baseline source streams gained 0.303 s of offset. In the 
 | US-15 | Delete old audio automatically | ✅ |
 | US-16 | Permissions set up from the app | ✅ |
 | US-17 | Always on, visible state | ✅ |
-| US-18 | Runs on Windows | 🟡 Windows 11 hardware checks in progress ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)) |
-| US-19 | Hebrew transcripts and right-to-left captions | 🟡 language ID checked on a synthetic he/en/ru set; no real Hebrew recordings, ivrit.ai routing not evaluated (#6) |
+| US-18 | Runs on Windows | ✅ Automated Windows 11 checks on the built-in speakers and microphone ([#5](https://github.com/Galina-Blokh/rec_and_cc/issues/5)) |
+| US-19 | Hebrew transcripts and right-to-left captions | 🟡 Language ID checked on a synthetic set and through the built-in mic. Optional ivrit.ai routing was outside this check (#6) |
 | US-20 | Search my transcripts | ✅ search (summaries and export: see US-27, US-25) |
 | US-21 | Speaker names remembered across sessions | 🟡 CLI (#62), macOS menu and Windows tray (US-26, #76); self-intro hints (#81) and overlap segmentation (#96) shipped (#1) |
 | US-26 | Name speakers and forget voices from the menu | 🟡 macOS menu (first lines and an audio sample) and Windows tray (speaker-naming dialogs awaiting hardware checks) (#1) |
@@ -43,9 +43,9 @@ Across ten minutes the baseline source streams gained 0.303 s of offset. In the 
 | US-27 | Meeting summaries and action items | 🟡 opt-in, Apple silicon (MLX) and Windows/Linux (CPU, ONNX Runtime); no quality evaluation yet (#4) |
 | US-22 | Room listening (opt-in) | 🟡 locked screen, CPU and battery not measured (#2) |
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
-| US-28 | Browse past meetings | 🟡 The Meeting notes window opened on Windows 11. Rename and Refresh were checked; other actions remain under review (#5) |
+| US-28 | Browse past meetings | 🟡 Windows 11 checks covered opening Meeting notes, Rename and Refresh (#5) |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
-| US-29 | Right-to-left text readable in the Windows captions | 🟡 synthetic Windows Tk rendering checked (#279), attended review pending (#5) |
+| US-29 | Right-to-left text readable in the Windows captions | 🟡 Mixed-direction wrapping and speaker placement measured on Windows Tk (#279, #293) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
 | US-30 | Change common settings in a window | 🟡 macOS (#86) and Windows (#206); human screen-reader, high-contrast and mixed-DPI checks remain |
 | US-34 | Warn when recordings go to a network volume | 🟡 shipped (#110): detection is fake-tested, no real share or Windows drive checked |
@@ -234,8 +234,8 @@ while I decide.*
 - **Then** CPU live transcription emits Windows SAPI fixture caption callbacks before Stop and writes
   final speaker-labelled outputs. The English case passed on Windows 11; the English/Russian
   case requires a Russian desktop voice.
-- **Hardware status:** see [Windows 11 results](../EVALUATION.md#windows-11-hardware) for the
-  tested source revisions, supported evidence and pending checks in #5.
+- **Built-in audio:** the [Windows checks](../EVALUATION.md#built-in-speakers-and-microphone)
+  cover playback and microphone language detection in English, Russian and Hebrew (#5).
 
 ### US-19 Hebrew transcripts and right-to-left captions
 - **Given** `languages = ["en", "ru", "he"]`, **then** each speech region gets one of the
@@ -610,8 +610,10 @@ correctly.*
 - **Given** a Hebrew line longer than the window, **then** it is wrapped at word boundaries
   in logical order first. Windows Tk lays out each piece independently. The right-aligned
   label stays on the first line. Very long single words are hard-split.
-- **Open:** the automated speaker-edge check failed. An attended visual check on
-  Windows hardware remains open (#5).
+- **Verified on Windows Tk 8.6.12:** the [isolated rendering test](../windows-caption-check.md)
+  separates the label and body by changing their colours independently. All eight layout
+  cases passed, including long lines at both widths. The previous mask counted some
+  body pixels as part of the label (#293).
 
 ### US-33 Live captions name the speakers
 *As the owner, I want live captions to say `Speaker 1` / `Speaker 2` instead of `Others`, so
