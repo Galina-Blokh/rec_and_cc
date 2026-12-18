@@ -600,13 +600,18 @@ correctly.*
 - **Given** English words or numbers inside Hebrew, **then** they keep their reading order
   (`3.5`, `1,000` stay whole) and brackets are mirrored. Incoming direction controls
   cannot override the Hebrew layout. A balanced right-to-left embedding ends before
-  the speaker label. ASCII-only continuations keep their original order (#279).
+  the speaker label. Wrapped pieces without strong right-to-left characters keep
+  their original order, including punctuation and accented letters (#279).
+- **Windows Tk 8.6.15:** copying captions from the widget may include invisible
+  U+202B and U+202C display markers. These markers are never added to the saved
+  transcript. Recheck layout and speaker label placement on Tk 8.7 or 9.
 - **Given** an English or Russian line, **then** it is unchanged (`label<TAB>text`); macOS
   captions and the transcript files are unchanged.
 - **Given** a Hebrew line longer than the window, **then** it is wrapped at word boundaries
   in logical order first and each piece is reordered on its own (label on the first line,
   right-justified), so wrapped lines read in order; very long single words are hard-split.
-- **Open:** an attended visual check on Windows hardware (#5).
+- **Open:** the automated speaker-edge check failed. An attended visual check on
+  Windows hardware remains open (#5).
 
 ### US-33 Live captions name the speakers
 *As the owner, I want live captions to say `Speaker 1` / `Speaker 2` instead of `Others`, so

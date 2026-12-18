@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from ..models import Segment, is_rtl
-from .bidi import BIDI_CONTROLS, hebrew_embedding, visual_rtl, wrap_logical
+from .bidi import BIDI_CONTROLS, hebrew_embedding, starts_with_hebrew, visual_rtl, wrap_logical
 
 MAX_LINES = 200
 AUTO_HIDE_AFTER_S = 10.0
@@ -91,19 +91,17 @@ def tk_parts(
 
     RTL lines wrap in logical order first. Each piece gets its own layout, with the
     label outside the first piece on the right. LTR lines keep the label on the left.
+    Windows Tk 8.6.15 paints the label separately. Recheck this with newer Tk versions.
+    Copying the widget text may include display-only U+202B and U+202C markers.
     """
     if not line.rtl:
         return [(line.label + "\t", True), (line.text, False)]
     label = "  " + line.label
-    hebrew = line.language == "he" or (
-        not line.language and any("\u05d0" <= ch <= "\u05ea" for ch in line.text)
-    )
+    # Strip direction controls before testing the script and measuring Hebrew pieces.
+    cleaned = line.text.translate(BIDI_CONTROLS)
+    hebrew = line.language == "he" or (not line.language and starts_with_hebrew(cleaned))
     layout = hebrew_embedding if hebrew else visual_rtl
-    text = line.text
-    if hebrew:
-        # Strip source direction overrides before measuring. Only our own balanced
-        # embedding may affect the display, never the original segment or its label.
-        text = text.translate(BIDI_CONTROLS)
+    text = cleaned if hebrew else line.text
     if max_width is None:
         return [(layout(text), False), (label, True)]
     chunks = wrap_logical(text, max(1.0, max_width - (label_measure or measure)(label)), measure)

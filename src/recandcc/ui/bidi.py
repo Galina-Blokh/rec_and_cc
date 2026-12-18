@@ -45,6 +45,14 @@ BIDI_CONTROLS = dict.fromkeys(
 )
 
 
+def starts_with_hebrew(text: str) -> bool:
+    """When the language is unknown, identify the script of the first strong letter."""
+    for ch in text:
+        if unicodedata.bidirectional(ch) in ("L", "R", "AL"):
+            return "\u05d0" <= ch <= "\u05ea"
+    return False
+
+
 def hebrew_embedding(text: str) -> str:
     """Set an RTL base direction for one logical, already wrapped Hebrew display line.
 
@@ -52,9 +60,11 @@ def hebrew_embedding(text: str) -> str:
     them twice. RLE/PDF give the renderer direction without overriding its handling of
     Latin identifiers, numbers or brackets. Always end the embedding before the label.
     """
-    # An ASCII-only continuation already paints left to right. An RTL embedding
-    # could move a trailing hyphen to the front of a hard-split identifier.
-    return text if text.isascii() or not text.strip() else f"\u202b{text}\u202c"
+    # A wrapped piece may be entirely LTR, even with accents or curly punctuation.
+    # An RTL embedding could move a trailing hyphen to the front of an identifier.
+    if not any(unicodedata.bidirectional(ch) in ("R", "AL") for ch in text):
+        return text
+    return f"\u202b{text}\u202c"
 
 
 def visual_rtl(text: str) -> str:

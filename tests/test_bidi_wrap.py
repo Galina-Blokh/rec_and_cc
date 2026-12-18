@@ -76,6 +76,25 @@ def test_hard_split_code_keeps_each_piece_in_logical_order():
     assert shown == [f"\u202b{W}\u202c", "ABC-", "1234"]
 
 
+def test_ltr_continuations_do_not_inherit_the_previous_lines_embedding():
+    prefix = " ".join([W, W, W])
+    for suffix in ("café-", "it’s fine.", "Привет!", "—…", "\u200f\u061c123."):
+        body = suffix.lstrip("\u200f\u061c")
+        width = len("  Others") + len(prefix)
+        parts = tk_parts(_line(f"{prefix} {suffix}"), width)
+        assert parts == [
+            (f"\u202b{prefix}\u202c", False),
+            ("  Others", True),
+            ("\n", False),
+            (body, False),
+        ]
+
+
+def test_hard_split_accented_identifier_keeps_trailing_hyphen():
+    parts = tk_parts(_line(f"{W} café-123"), len("  Others") + 5)
+    assert [p for p, lab in parts if not lab and p != "\n"] == [f"\u202b{W}\u202c", "café-", "123"]
+
+
 def test_direction_filter_preserves_joiners_and_soft_hyphens():
     body = f"{W} 👩\u200d💻 soft\u00adhyphen"
     assert tk_parts(_line(f"\u061c{body}\u2069"))[0] == (f"\u202b{body}\u202c", False)

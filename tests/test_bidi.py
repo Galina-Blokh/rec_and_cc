@@ -61,6 +61,18 @@ def test_rtl_detected_from_text_without_language():
     assert parts[0][0] == f"\u202b{SHALOM} {OLAM}\u202c"
 
 
+def test_language_fallback_uses_the_first_strong_character():
+    def render(body):
+        return tk_parts(CaptionLine(0, "Me", body, ""))
+
+    hebrew = f"12 {SHALOM} hello"
+    assert render(hebrew)[0] == (f"\u202b{hebrew}\u202c", False)
+    arabic = f"12 مرحبا {SHALOM}"
+    assert render(arabic)[0] == (visual_rtl(arabic), False)
+    for body in (f"12 hello {SHALOM}", "12:34!"):
+        assert render(body) == [("Me\t", True), (body, False)]
+
+
 @pytest.mark.parametrize(
     "body",
     [
