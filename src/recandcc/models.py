@@ -68,6 +68,7 @@ class AudioProcess:
     input_active: bool  # process is capturing from a microphone
     output_active: bool  # process is playing audio
     creation_time: float | None = None  # observed Windows process identity (seconds since epoch)
+    legacy_app_key: str | None = None  # previous selector for a packaged microphone observation
 
 
 @dataclass(frozen=True)

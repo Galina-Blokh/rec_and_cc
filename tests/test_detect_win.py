@@ -1,6 +1,6 @@
 """Windows activity detection with fake pycaw / comtypes / winreg / psutil (runs anywhere).
 
-Stories: US-01, US-17, US-18.
+Stories: US-01, US-04, US-17, US-18.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import pytest
 from recandcc.config import Config, DetectionConfig
 from recandcc.detect import win
 from recandcc.detect.win import WinActivityMonitor
-from recandcc.engine import AppActivity, Engine
-from recandcc.models import AppTarget, AudioProcess, TriggerKind
+from recandcc.engine import AppActivity, Engine, effective_mode, group_activity
+from recandcc.models import AppTarget, AudioProcess, Mode, TriggerKind
 
 OWN_EXE = r"C:\Python312\python.exe"
 
@@ -187,6 +187,75 @@ def test_birth_evidence_survives_engine_grouping():
     assert observed == AppTarget(("browser",), (20,), ((20, 11.0),))
 
 
+@pytest.mark.parametrize("excluded", ["off", "ignore"])
+def test_teams_exclusion_covers_packaged_mic(fakes, mon, excluded):
+    fakes.winreg.tree = mic_tree({"MSTeams_8wekyb3d8bbwe": IN_USE}, {})
+    fakes.sessions = [FakeSession(proc("ms-teams.exe", 42)), FakeSession(proc("idle.exe", 43), 0)]
+    det = DetectionConfig(mode=Mode.AUTO)
+    if excluded == "off":
+        det.app_modes["ms-teams"] = Mode.OFF
+    else:
+        det.ignore_apps = ["ms-teams"]
+    apps = group_activity(mon.snapshot(), det)
+    assert not [key for key, a in apps.items() if effective_mode(det, key, a.procs) != Mode.OFF]
+
+
+@pytest.mark.parametrize("calls", [True, False])
+def test_teams_groups_without_claiming_a_mic_pid(fakes, mon, calls):
+    fakes.winreg.tree = mic_tree({"MsTeams_8WEKYB3D8BBWE": IN_USE}, {})
+    render = proc("ms-teams.exe", 41)
+    render.create_time = lambda: 7.5
+    fakes.sessions = [FakeSession(render), FakeSession(proc("unrelated.exe", 42), 0)]
+    fakes.procs = [types.SimpleNamespace(pid=43, info={"name": "msteams", "exe": None})]
+    det = DetectionConfig()
+    if not calls:
+        det.call_apps = []
+    key = "ms-teams" if calls else "ms-teams.exe"
+    apps = group_activity(mon.snapshot(), det)
+    assert list(apps) == [key]
+    app = apps[key]
+    assert app.kind == TriggerKind.CALL and app.name == "ms-teams.exe"
+    assert app.target() == AppTarget((key,), (41,), ((41, 7.5),))
+    assert sorted((p.pid, p.input_active, p.output_active) for p in app.procs) == [
+        (0, True, False),
+        (41, False, True),
+    ]
+
+
+def test_teams_alias_requires_exact_active_package(fakes, mon):
+    fakes.winreg.tree = mic_tree({"MSTeams_other": IN_USE, "MSTeams_8wekyb3d8bbwe": STOPPED}, {})
+    fakes.sessions = [FakeSession(proc("ms-teams.exe", 42))]
+    observed = mon.snapshot()
+    assert {p.bundle_id for p in observed} == {"msteams", "ms-teams.exe"}
+    assert all(p.legacy_app_key is None for p in observed)
+
+
+def test_teams_package_only_has_no_capture_identity(fakes, mon):
+    fakes.winreg.tree = mic_tree({"MSTeams_8wekyb3d8bbwe": IN_USE}, {})
+    fakes.procs = [types.SimpleNamespace(pid=55, info={"name": "msteams", "exe": None})]
+    (mic,) = mon.snapshot()
+    assert mic.legacy_app_key == "msteams"
+    assert mic.pid == 0 and mic.creation_time is None
+    app = group_activity([mic], DetectionConfig())["ms-teams"]
+    assert app.target() == AppTarget(("ms-teams",))
+    assert app.name == "ms-teams.exe"
+
+
+@pytest.mark.parametrize("key", ["steam", "msteam", "msteams", "MSTEAMS"])
+def test_teams_legacy_modes_are_exact_and_ignores_still_use_substrings(fakes, mon, key):
+    fakes.winreg.tree = mic_tree({"MSTeams_8wekyb3d8bbwe": IN_USE}, {})
+    fakes.sessions = [FakeSession(proc("ms-teams.exe", 42))]
+    both = mon.snapshot()
+    det = DetectionConfig(mode=Mode.AUTO, app_modes={key: Mode.OFF})
+    app = group_activity(both, det)["ms-teams"]
+    expected = Mode.OFF if key.lower() == "msteams" else Mode.AUTO
+    assert effective_mode(det, app.key, app.procs) == expected
+    det.ignore_apps = [key]
+    render = group_activity(both, det)["ms-teams"]
+    assert [p.pid for p in render.procs] == [42]
+    assert effective_mode(det, render.key, render.procs) == Mode.AUTO
+
+
 def test_pycaw_failure_still_reports_mic(fakes, mon, caplog):
     def boom():
         raise OSError("COM error")
@@ -194,7 +263,7 @@ def test_pycaw_failure_still_reports_mic(fakes, mon, caplog):
     sys.modules["pycaw.pycaw"].AudioUtilities = types.SimpleNamespace(GetAllSessions=boom)
     fakes.winreg.tree = mic_tree({"MSTeams_8wekyb3d8bbwe": IN_USE}, {})
     procs = mon.snapshot()
-    assert [p.bundle_id for p in procs] == ["msteams"]
+    assert [(p.bundle_id, p.pid) for p in procs] == [("ms-teams.exe", 0)]
     assert "pycaw session enumeration failed" in caplog.text
 
 

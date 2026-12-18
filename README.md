@@ -600,7 +600,10 @@ full-output WAVs were 0.4–0.5 s apart. [Windows process-capture measurements](
 In a 613-second recording on a combined candidate of the startup and resume fixes, the system tone led the
 microphone by 100 ms at both ends of a ten-minute interval (20 ms bins). In a short cold-start check on the
 all-system loopback source at `059efb3b2ec8`, the system tone led the microphone by 80 and 100 ms (20 ms bins).
-Headset and endpoint changes, microphone detection for packaged apps, a fresh login and a call with a second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
+Use [`ms-teams` for packaged Teams rules](docs/CONFIGURATION.md#packaged-teams-on-windows).
+Fake sessions verify that Off and Ignore cover both microphone and playback. Headset and
+endpoint changes, live packaged-app attribution, a fresh laptop login and a call with a
+second participant still need checking. [Timing measurements](https://github.com/Galina-Blokh/rec_and_cc/issues/5#issuecomment-7408016392)
 
 The Windows CPU install works without NVIDIA's optional runtime. With automatic device
 selection, an incomplete CUDA 12/cuDNN 9 installation falls back to CPU transcription.

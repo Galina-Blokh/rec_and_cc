@@ -107,6 +107,8 @@ def classify(
         return None
     if match_pattern(det.ignore_apps, proc):
         return None
+    if proc.legacy_app_key and any(p and p.lower() in proc.legacy_app_key for p in det.ignore_apps):
+        return None
     if (p := match_pattern(det.call_apps, proc)) is not None:
         return p.lower(), TriggerKind.CALL
     if (p := match_pattern(det.media_apps, proc)) is not None:
@@ -122,11 +124,21 @@ def effective_mode(det: DetectionConfig, key: str, procs: Iterable[AudioProcess]
     if Mode(det.mode) == Mode.OFF:
         return Mode.OFF
     procs = list(procs)
+    aliases = {p.legacy_app_key for p in procs if p.legacy_app_key}
+    canonical = legacy = None
     for pattern, m in det.app_modes.items():
         pl = pattern.lower()
         if pl == key or pl in key or any(match_pattern([pattern], p) for p in procs):
-            return Mode(m)
-    return Mode(det.mode)
+            if not aliases or Mode(m) == Mode.OFF:
+                return Mode(m)
+            canonical = canonical or Mode(m)
+        elif pl in aliases:
+            # Only exact old keys count. A substring such as "steam" could refer
+            # to a different app. Never let an alias override an explicit Off.
+            if Mode(m) == Mode.OFF:
+                return Mode.OFF
+            legacy = legacy or Mode(m)
+    return canonical or legacy or Mode(det.mode)
 
 
 def display_name(name: str) -> str:
@@ -255,6 +267,7 @@ class Engine:
         self._lock = threading.Lock()
         self._first_seen: dict[str, float] = {}
         self._last_seen: dict[str, float] = {}
+        self._rendered: set[str] = set()
         self._suppressed: set[str] = set()
         self._commands: list[tuple] = []
         self._prompt: _Prompt | None = None
@@ -496,6 +509,18 @@ class Engine:
 
         with self._lock:
             det = self.det
+            # Only packaged Teams emits a legacy key. Consent can outlast a crash. Once playback
+            # has been seen, that record alone cannot extend or restart a call.
+            # Remember it until a gap in the unfiltered observations. The raw mic
+            # still blocks room listening above.
+            self._rendered.intersection_update(apps)
+            for key, activity in list(apps.items()):
+                if any(p.output_active for p in activity.procs):
+                    self._rendered.add(key)
+                elif key in self._rendered and all(
+                    p.legacy_app_key and not p.pid for p in activity.procs
+                ):
+                    del apps[key]
             self._apps = apps
             # --- bookkeeping of continuous activity
             for key in apps:

@@ -2,6 +2,8 @@
 
 The non-packaged microphone consent path was checked with Chrome in a local WebRTC call.
 Packaged-app microphone attribution still needs hardware verification.
+Teams consent and playback share an application selector. Only a render observation
+can supply the process identity for that package.
 
 Output: pycaw ``AudioUtilities.GetAllSessions()`` enumerates WASAPI render sessions of the
 default endpoint; a session whose ``State == AudioSessionStateActive (1)`` is playing.
@@ -45,6 +47,7 @@ _MIC_KEY = (
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
 )
 _STATE_ACTIVE = 1
+_TEAMS_FAMILY = "msteams_8wekyb3d8bbwe"
 
 
 def _birth(proc) -> float | None:
@@ -215,7 +218,22 @@ class WinActivityMonitor(ActivityMonitor):
         except Exception:
             log.exception("reading microphone consent store failed")
             mic = []
+        packaged = []
         for exe, full in mic:
+            if full.casefold() == _TEAMS_FAMILY:
+                # A family name is not an executable path. Never borrow the render PID
+                # or claim that a process with the same name owns the microphone.
+                packaged.append(
+                    AudioProcess(
+                        pid=0,
+                        bundle_id="ms-teams.exe",
+                        name="ms-teams.exe",
+                        input_active=True,
+                        output_active=False,
+                        legacy_app_key=exe,
+                    )
+                )
+                continue
             pid = self._mic_owner(exe, full)
             if pid is None:  # our own recording
                 continue
@@ -231,7 +249,7 @@ class WinActivityMonitor(ActivityMonitor):
                     output_active=False,
                     creation_time=_mic_birth(pid, full),
                 )
-        return list(procs.values())
+        return [*procs.values(), *packaged]
 
     def release_thread(self) -> None:
         if getattr(self._tls, "com", False):

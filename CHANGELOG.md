@@ -53,6 +53,11 @@ All notable changes to RecAndCC are documented here. The format is based on
 
 ### Fixed
 
+- Windows now applies `ms-teams` recording rules to the packaged Teams microphone as
+  well as playback. The microphone label changes from `msteams` to `ms-teams.exe`.
+  A lingering consent entry alone no longer prolongs a call after playback ends.
+  Check [the rule precedence and older selectors](docs/CONFIGURATION.md#packaged-teams-on-windows)
+  if you customized Teams detection (#289).
 - Windows per-app audio now adjusts gradually for sustained clock drift. Late
   packets that overlap silence already written to the track lose the overlapping
   samples, keeping the remaining audio in sync (#283).
