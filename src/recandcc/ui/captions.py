@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from ..models import Segment, is_rtl
-from .bidi import visual_rtl, wrap_logical
+from .bidi import BIDI_CONTROLS, hebrew_embedding, visual_rtl, wrap_logical
 
 MAX_LINES = 200
 AUTO_HIDE_AFTER_S = 10.0
@@ -89,25 +89,27 @@ def tk_parts(
 ) -> list[tuple[str, bool]]:
     """What the Tk window inserts for one line, as ``(text, is_label)`` pieces, left to right.
 
-    Tk on Windows paints characters in the order given (no bidi), so an RTL line is reordered
-    here: the text in visual order, then the label at the right edge, and the widget
-    right-justifies it. LTR lines are ``label<TAB>text``, unchanged.
-
-    With ``max_width`` (and ``measure``, e.g. ``font.measure``) an RTL line is wrapped in
-    logical order first and each piece reordered on its own, joined by newlines, so the widget
-    never wraps it again and the wrapped lines read in order. The label sits on the first line.
+    RTL lines wrap in logical order first. Each piece gets its own layout, with the
+    label outside the first piece on the right. LTR lines keep the label on the left.
     """
     if not line.rtl:
         return [(line.label + "\t", True), (line.text, False)]
     label = "  " + line.label
-    if max_width is None:
-        return [(visual_rtl(line.text), False), (label, True)]
-    chunks = wrap_logical(
-        line.text, max(1.0, max_width - (label_measure or measure)(label)), measure
+    hebrew = line.language == "he" or (
+        not line.language and any("\u05d0" <= ch <= "\u05ea" for ch in line.text)
     )
-    parts: list[tuple[str, bool]] = [(visual_rtl(chunks[0]), False), (label, True)]
+    layout = hebrew_embedding if hebrew else visual_rtl
+    text = line.text
+    if hebrew:
+        # Strip source direction overrides before measuring. Only our own balanced
+        # embedding may affect the display, never the original segment or its label.
+        text = text.translate(BIDI_CONTROLS)
+    if max_width is None:
+        return [(layout(text), False), (label, True)]
+    chunks = wrap_logical(text, max(1.0, max_width - (label_measure or measure)(label)), measure)
+    parts: list[tuple[str, bool]] = [(layout(chunks[0]), False), (label, True)]
     for chunk in chunks[1:]:
-        parts += [("\n", False), (visual_rtl(chunk), False)]
+        parts += [("\n", False), (layout(chunk), False)]
     return parts
 
 

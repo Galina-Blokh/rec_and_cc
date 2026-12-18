@@ -45,7 +45,7 @@ Across ten minutes the baseline source streams gained 0.303 s of offset. In the 
 | US-23 | Sensitivity: room vs system audio | 🟡 presets and keys shipped (#7, #102); live level meters not yet |
 | US-28 | Browse past meetings | 🟡 The Meeting notes window opened on Windows 11. Rename and Refresh were checked; other actions remain under review (#5) |
 | US-32 | Find transcripts by meaning | 🟡 opt-in; no accuracy measurement on real transcripts yet (#4) |
-| US-29 | Right-to-left text readable in the Windows captions | 🟡 unit-tested, visual Hebrew ordering still awaits review (#6) |
+| US-29 | Right-to-left text readable in the Windows captions | 🟡 synthetic Windows Tk rendering checked (#279), attended review pending (#5) |
 | US-33 | Live captions name the speakers | 🟡 no accuracy measurement on real speech (#1) |
 | US-30 | Change common settings in a window | 🟡 macOS (#86) and Windows (#206); human screen-reader, high-contrast and mixed-DPI checks remain |
 | US-34 | Warn when recordings go to a network volume | 🟡 shipped (#110): detection is fake-tested, no real share or Windows drive checked |
@@ -264,8 +264,8 @@ while I decide.*
   one-time notice, and the load is retried after 5 minutes.
 - **Not yet:** a Hebrew evaluation set and WER (#6); `tests/test_hebrew_integration.py`
   covers he/en/ru switching, RTL outputs and a two-speaker dialogue on synthetic `say` audio.
-- **Not yet:** the Windows (Tk) captions reorder Hebrew to visual order themselves
-  (`ui/bidi.py`, US-29), but the glyph order is unverified on real hardware (#6).
+- **Windows captions:** the Tk renderer handles Hebrew glyph order per wrapped line.
+  For synthetic Windows 11 checks and remaining review, see US-29 and #279.
 
 ### US-20 Search my transcripts
 *As the owner, I want to find what was said in any past meeting, so that I don't have to
@@ -593,19 +593,20 @@ so that I find a discussion without remembering its exact words.*
 
 ### US-29 Right-to-left text readable in the Windows captions
 *As a Hebrew speaker on Windows, I want mixed Hebrew/English/number captions to read
-correctly, even though Tk does no bidi.*
+correctly.*
 
-- **Given** a Hebrew line in the Tk captions, **then** its text is reordered to visual order
-  with the speaker label at the right edge, and the line is right-justified.
+- **Given** a Hebrew line in the Tk captions, **then** Windows handles bidirectional
+  layout with the speaker label at the right edge and the line right-justified.
 - **Given** English words or numbers inside Hebrew, **then** they keep their reading order
-  (`3.5`, `1,000` stay whole), brackets are mirrored, and no Unicode control characters
-  reach Tk.
+  (`3.5`, `1,000` stay whole) and brackets are mirrored. Incoming direction controls
+  cannot override the Hebrew layout. A balanced right-to-left embedding ends before
+  the speaker label. ASCII-only continuations keep their original order (#279).
 - **Given** an English or Russian line, **then** it is unchanged (`label<TAB>text`); macOS
   captions and the transcript files are unchanged.
 - **Given** a Hebrew line longer than the window, **then** it is wrapped at word boundaries
   in logical order first and each piece is reordered on its own (label on the first line,
   right-justified), so wrapped lines read in order; very long single words are hard-split.
-- **Not yet:** a visual check on Windows hardware (#6).
+- **Open:** an attended visual check on Windows hardware (#5).
 
 ### US-33 Live captions name the speakers
 *As the owner, I want live captions to say `Speaker 1` / `Speaker 2` instead of `Others`, so

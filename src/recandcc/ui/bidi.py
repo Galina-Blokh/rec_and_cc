@@ -1,4 +1,7 @@
-"""Visual reordering of right-to-left text for widgets that do no bidi (Tk on Windows).
+"""Layout helpers for right-to-left text in Windows Tk captions.
+
+Hebrew captions use native bidi layout in Windows Tk. Other RTL languages retain the
+existing visual reordering below.
 
 Pure and platform-independent. ``visual_rtl`` turns logical text of a right-to-left line
 (Hebrew with embedded English words and numbers) into the string to hand to a widget that
@@ -34,6 +37,24 @@ def _kind(ch: str) -> int | None:
     if bidi == "BN":
         return None
     return _NEUTRAL if bidi != "NSM" else -1  # -1: combining mark, follows its base
+
+
+# Remove supplied bidi controls without discarding joiners and soft hyphens.
+BIDI_CONTROLS = dict.fromkeys(
+    (0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
+
+
+def hebrew_embedding(text: str) -> str:
+    """Set an RTL base direction for one logical, already wrapped Hebrew display line.
+
+    Tk 8.6.15 on Windows shapes Hebrew runs itself. Pre-reversing the letters reverses
+    them twice. RLE/PDF give the renderer direction without overriding its handling of
+    Latin identifiers, numbers or brackets. Always end the embedding before the label.
+    """
+    # An ASCII-only continuation already paints left to right. An RTL embedding
+    # could move a trailing hyphen to the front of a hard-split identifier.
+    return text if text.isascii() or not text.strip() else f"\u202b{text}\u202c"
 
 
 def visual_rtl(text: str) -> str:
